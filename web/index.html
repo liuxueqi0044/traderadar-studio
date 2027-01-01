@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>研究空间 · TradeRadar Studio</title>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/studio.css">
+<link rel="stylesheet" href="/intel.css">
+<link rel="stylesheet" href="/batch.css">
+<link rel="stylesheet" href="/catalog.css">
+<link rel="stylesheet" href="/acquisition.css">
+<script src="/vendor/vue.js" defer></script>
+<script src="/intel.js" defer></script>
+<script src="/batch.js" defer></script>
+<script src="/catalog.js" defer></script>
+<script src="/acquisition.js" defer></script>
+<script src="/paths.js" defer></script>
+<script src="/signals.js" defer></script>
+<script src="/review.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div id="app" v-cloak>
+<a class="skip" href="#content" @click.prevent="$refs.content.focus()">跳到工作区</a>
+<div v-if="legacy" class="empty"><h1>TradeRadar Studio 已升级</h1><p>当前端口由 2.0 版使用，原记录仍然保留。新版工作台已在 8766 端口运行。</p><a class="primary" href="http://127.0.0.1:8766/#/home">打开 2.5 工作台</a></div>
+<div v-else class="layout" :class="{collapsed, navopen}">
+  <button class="veil" v-if="navopen" @click="navopen=false" aria-label="关闭侧栏"></button>
+  <aside class="side">
+    <a class="brand" href="#/" @click.prevent="go('home')"><img src="/logo.svg" alt="" width="34" height="34"><span>TradeRadar<small>STUDIO</small></span></a>
+    <button class="primary new" @click="newStudy"><i-c n="plus"></i-c>新建研究</button>
+    <nav class="nav-set" aria-label="工作空间">
+      <p class="nav-label">工作空间</p>
+      <button v-for="n in nav" :class="{on:view===n[0] || (n[0]==='home' && ['study','continue'].includes(view))}" @click="go(n[0])"><i-c :n="n[1]"></i-c>{{n[2]}}<span v-if="n[0]==='leads' && allCount" class="count">{{allCount}}</span></button>
+    </nav>
+    <nav v-if="!demo" class="nav-set" aria-label="情报工具">
+      <p class="nav-label">情报工具</p>
+      <button v-for="n in resources" :class="{on:view===n[0]}" @click="go(n[0])"><i-c :n="n[1]"></i-c>{{n[2]}}<span v-if="n[0]==='watch'&&unread" class="today-count">{{unread}}</span></button>
+    </nav>
+    <nav class="recent" v-if="studies.length" aria-label="最近研究">
+      <p class="nav-label">最近研究</p>
+      <button v-for="s in studies.slice(0,3)" @click="go('study',s.id)" :class="{activeStudy:s.id===sid}"><span class="tiny" :class="s.status"></span><span class="cut">{{s.goal}}</span></button>
+    </nav>
+    <div class="lower">
+      <button @click="toggleDemo"><i-c :n="demo?'arrow-left':'flask-conical'"></i-c>{{demo?'返回正式空间':'体验示例'}}</button>
+      <button @click="settings"><i-c n="settings"></i-c>AI 设置<span class="count">{{cfg.configured?'已配置':'未配置'}}</span></button>
+      <div class="identity"><div class="avatar"><i-c n="user-round"></i-c></div><div>个人工作台<small>数据保存在本机</small></div></div>
+    </div>
+  </aside>
+  <div class="work">
+    <header class="bar">
+      <button class="icon" aria-label="切换侧栏" @click="toggleNav"><i-c n="panel-left"></i-c></button>
+      <span class="vline"></span><button class="crumb" @click="go('home')">{{demo?'示例空间':'工作台'}}</button>
+      <i-c n="chevron-right" class="sep"></i-c><span class="cut">{{title}}</span>
+      <span class="grow"></span>
+      <span v-if="demo" class="pill amber">虚构示例</span>
+      <span class="live" :class="{offline}"><span class="tiny"></span>{{offline?'连接中断':'本机服务在线'}}</span>
+    </header>
+    <main id="content" ref="content" tabindex="-1" :class="{wide:!['home','continue','products'].includes(view)}">
+      <div class="demobar" v-if="demo"><i-c n="flask-conical"></i-c><span>{{products[0]?.moq===500?'当前为虚构示例。将 NY-125F 的起订量改为 200 件，查看可重谈客户。':'示例档案与正式客户分开保存，可继续试调供货条件。'}}</span><button v-if="view!=='products'" class="link" @click="go('products')">打开产品库</button><button class="link" @click="toggleDemo">退出示例</button></div>
+      <trade-intel v-if="view==='today'||view==='intel'" :key="view+'-'+entityId+'-'+demo" :mode="view" :oid="entityId"></trade-intel>
+      <trade-catalog v-if="view==='catalog'" :sid="catalogSid"></trade-catalog>
+      <trade-acquisition v-if="view==='acquisition'"></trade-acquisition>
+      <trade-signals v-if="view==='signals'||view==='watch'" :key="view" :watch-mode="view==='watch'"></trade-signals>
+      <trade-review ref="review" v-if="view==='review'" :key="'review-'+demo"></trade-review>
+      <trade-paths v-if="view==='methods'"></trade-paths>
+      <section v-if="view==='batch'">
+        <div class="headline"><div><h1>批量工作台</h1><p>选择研究，按企业或按列补全资料、核对联系方式、准备外联。</p></div>
+         <button v-if="currentBoard" class="secondary" @click="go('study',currentBoard)">返回研究<i-c n="arrow-up-right"></i-c></button></div>
+        <div v-if="studies.length" class="tr-picker"><b>当前研究</b><select :value="currentBoard" aria-label="选择研究" @change="go('batch',Number($event.target.value))"><option v-for="s in studies" :value="s.id">#{{s.id}} · {{s.goal}}（{{s.count}} 家）</option></select></div>
+        <trade-batch v-if="currentBoard" :sid="currentBoard" :key="currentBoard"></trade-batch>
+        <div v-else class="empty"><i-c n="columns-3"></i-c><h3>先导入客户或开始研究</h3><p>收集到首批企业后就可以运行分级、验邮和自定义研究列。</p><button class="primary" @click="newStudy">新建研究</button></div>
+      </section>
+      <template v-if="['home','continue'].includes(view) && !demo">
+        <button v-if="view==='continue'" class="link back" @click="go('study',sid)"><i-c n="arrow-left"></i-c>返回研究</button>
+        <section class="intro">
+          <div><h1>{{view==='continue'?'继续研究':'研究空间'}}</h1>
+          <p>{{view==='continue'?study?.goal:'提出问题，或从已有资料出发，寻找值得跟进的客户。'}}</p></div>
+          <img src="/orbit.svg" width="330" height="135" alt="">
+        </section>
+        <form @submit.prevent="launch" class="compose" @dragover.prevent @drop.prevent="addFiles($event.dataTransfer.files)">
+          <div class="modes"><button v-for="m in modes" type="button" :aria-pressed="form.mode===m[0]" :class="{chosen:form.mode===m[0]}" @click="choose(m[0])"><i-c :n="m[1]"></i-c>{{m[2]}}</button></div>
+          <textarea class="question" ref="goal" v-model="form.goal" maxlength="2000" :placeholder="hint" aria-label="研究目标" rows="3" @keydown.ctrl.enter.prevent="launch"></textarea>
+          <div class="extras" v-if="showUrl||showText||form.files.length||showOptions">
+            <label v-if="showUrl">官网或资料网址<textarea rows="2" v-model="form.urls" placeholder="每行一个网址，例如 https://example.com/products"></textarea></label>
+            <label v-if="showText">粘贴资料<textarea rows="3" v-model="form.text" placeholder="产品规格、客户样本或文档摘录"></textarea></label>
+            <div v-if="form.files.length" class="chips"><button type="button" v-for="(f,i) in form.files" @click="form.files.splice(i,1)"><i-c n="file-text"></i-c>{{f.name}}<i-c n="x"></i-c></button></div>
+            <label v-if="hasTable" class="check"><input type="checkbox" v-model="form.crawl">同时采集表格里的官网和联系页</label>
+            <div class="options" v-if="showOptions">
+              <label v-if="!sid">目标市场<input v-model="form.market" placeholder="如英国"></label>
+              <label v-if="!sid">关联我方型号<select v-model="form.product_id"><option :value="null">暂不关联</option><option v-for="p in products" :value="p.id">{{p.model}} · {{p.name}}</option></select></label>
+              <button v-if="!sid" type="button" class="link" @click="editProduct()">＋ 新产品</button>
+              <label class="span2">额外搜索词<input v-model="form.query" placeholder="可选，导入资料时同时搜索公开网站"></label>
+              <label v-if="form.mode!=='question'" class="check span2"><input type="checkbox" v-model="form.explore">根据样本继续扩展{{ {'product':'下游应用','competitor':'经销网络','customer':'相似企业'}[form.mode] }}，搜索并采集新企业</label>
+              <label class="check"><input type="checkbox" v-model="form.force">重新采集已缓存网址</label>
+              <label>每站补查内页数<input type="number" v-model.number="form.depth" min="0" max="5"></label>
+            </div>
+            <p v-if="form.mode==='customer'||form.mode==='competitor'" class="muted">录入的样本仅作研究参考。通过搜索发现的企业单独列入候选。</p>
+          </div>
+          <div class="tools">
+            <input hidden multiple ref="file" type="file" accept=".csv,.tsv,.xlsx,.pdf,.txt,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp" @change="addFiles($event.target.files);$event.target.value=''">
+            <button type="button" @click="$refs.file.click()"><i-c n="paperclip"></i-c>添加文件</button>
+            <button type="button" :class="{chosen:showUrl}" @click="showUrl=!showUrl"><i-c n="link-2"></i-c>网址</button>
+            <button type="button" :class="{chosen:showText}" @click="showText=!showText"><i-c n="clipboard-list"></i-c>摘录</button>
+            <button type="button" :class="{chosen:showOptions}" @click="showOptions=!showOptions"><i-c n="sliders-horizontal"></i-c>{{selectedProduct?.model||'研究条件'}}</button>
+            <div class="grow"></div>
+            <button type="button" class="aiToggle" :aria-pressed="form.ai" @click="toggleAI"><i-c :n="form.ai?'sparkles':'globe'"></i-c>{{form.ai?'AI 自主研究':'本地采集'}}<i-c n="chevron-down"></i-c></button>
+            <button class="primary" :disabled="busy">{{view==='continue'?'继续研究':'开始研究'}}<i-c n="arrow-right"></i-c></button>
+          </div>
+          <div v-if="showAI" class="aiOptions">
+            <div class="modechoice"><button type="button" :class="{chosen:!form.ai}" @click="form.ai=false;showAI=false">本地采集</button><button type="button" :class="{chosen:form.ai}" @click="enableAI">AI 自主研究</button></div>
+            <template v-if="form.ai"><label>总预算（元）<input type="number" step="0.01" min="0.01" v-model.number="form.budget"></label><label>最多轮次<input type="number" min="1" max="25" v-model.number="form.rounds"></label></template>
+            <p>{{form.ai?'会将目标及资料摘录发送给所选模型，按配置单价估算用量。':'本地模式可读文件、搜关键词和采集网站，不调用付费模型。'}}</p>
+          </div>
+        </form>
+        <div class="helper"><span>{{form.ai?'AI 将根据资料选择工具，可随时暂停。':'支持表格、PDF、图片和 TXT，单个文件不超过 15 MB。'}}</span><button v-if="!cfg.configured" class="link" @click="settings"><i-c n="sparkles"></i-c>配置云端 AI</button></div>
+        <div class="tr-case" v-if="view==='home'"><i-c n="book-open"></i-c><div class="tr-grow"><b>从英国脚轮案例开始</b><p>在正式空间导入 4 条公开网页摘要，并查询一份英国合同。不会调用付费模型。</p></div><button class="secondary" :disabled="busy" @click="tryUk">打开公开案例<i-c n="arrow-right"></i-c></button></div>
+      </template>
+      <template v-if="view==='home'">
+        <section class="section">
+          <div class="heading"><h2>最近研究</h2><span class="count" v-if="studies.length">{{studies.length}}</span><span class="grow"></span>
+            <label class="find" v-if="studies.length"><i-c n="search"></i-c><input type="search" aria-label="查找研究" placeholder="查找研究" v-model="q"></label>
+          </div>
+          <div v-if="studies.length" class="list">
+            <button v-for="s in matches" class="studyRow" @click="go('study',s.id)">
+              <span class="square"><i-c :n="modeIcon(s.mode)"></i-c></span>
+              <span class="studName"><b class="cut">{{s.goal}}</b><small>{{[modeName(s.mode),s.market,s.model].filter(Boolean).join(' · ')}}</small></span>
+              <span class="tag" :class="s.status">{{labels[s.status]}}</span><span class="num">{{s.count}} 家企业</span><time>{{date(s.updated)}}</time><i-c n="chevron-right"></i-c>
+            </button><p class="empty" v-if="!matches.length">没有符合条件的研究</p>
+          </div>
+          <div v-else class="sample">
+            <span class="sampleicon"><i-c n="flask-conical"></i-c></span>
+            <div><div class="flex"><h3>英国笼车与备件渠道调研</h3><span class="pill">虚构示例</span></div><p>查看 6 家企业的线索和证据，试着降低起订量，找回能重谈的客户。</p></div>
+            <button class="secondary" @click="toggleDemo">打开示例<i-c n="arrow-up-right"></i-c></button>
+          </div>
+        </section>
+      </template>
+      <template v-if="view==='products'">
+        <div class="headline"><div><h1>产品库</h1><p>按型号维护供货条件，调整起订量后自动复查相关客户。</p></div>
+          <button v-if="!demo" class="primary" @click="editProduct()"><i-c n="plus"></i-c>新增产品</button></div>
+        <div class="list" v-if="products.length">
+          <article class="productRow" v-for="p in products">
+            <span class="square"><i-c n="package"></i-c></span>
+            <div class="grow"><h3>{{p.name}}</h3><small>{{p.model}}　{{p.specs}}</small></div>
+            <div class="moq"><small>起订量</small><b>{{p.moq}} 件</b></div>
+            <button class="link" @click="filterProduct(p.id)">{{p.opportunities}} 条机会</button>
+            <button class="secondary" @click="editProduct(p)"><i-c n="pencil"></i-c>调整条件</button>
+          </article>
+        </div>
+        <div v-else class="empty"><i-c n="package-open"></i-c><h3>添加一个常用型号</h3><p>新建研究时可以选择该型号，客户反馈会与当时的起订量一起保存。</p></div>
+      </template>
+      <template v-if="view==='study' && study">
+        <div class="headline"><div><div class="flex"><span class="tag" :class="study.status">{{labels[study.status]}}</span><small>{{[modeName(study.mode),study.market,selectedProduct?.model].filter(Boolean).join(' · ')}}</small></div>
+          <h1 class="studyTitle">{{study.goal}}</h1></div>
+          <div class="actions" v-if="!demo && (!activePath||activePath.owner==='后台')">
+            <button v-if="running" class="secondary" @click="control('pause')"><i-c n="pause"></i-c>暂停</button>
+            <button v-if="study.status==='paused' && study.total>study.completed" class="secondary" @click="control('resume')"><i-c n="play"></i-c>恢复</button>
+            <button v-if="study.status==='partial'" class="secondary" @click="control('retry')"><i-c n="rotate-cw"></i-c>重试失败项</button>
+            <button v-if="!running" class="primary" @click="go('continue',sid)"><i-c n="plus"></i-c>继续研究</button>
+          </div>
+        </div>
+        <div v-if="activePath&&activePath.owner!=='后台'" class="tr-anchor">当前由 {{activePath.owner}} 负责，后台可继续执行其他分支。<button class="link" @click="tab='paths'">查看路径</button></div>
+        <div class="progress" v-if="!demo">
+          <i-c n="activity"></i-c><span>已处理 {{study.completed}} / {{study.total}}</span>
+          <progress :max="study.total||1" :value="study.completed" aria-label="任务进度"></progress>
+          <button class="cut flexlog" @click="tab='logs'">{{lastLog}}</button><span class="grow"></span>
+          <button class="cost" @click="tab='logs'"><i-c n="wallet"></i-c>{{study.ai || study.tree?.spent ? '共享 ¥'+money(study.tree?.spent||0)+' / ¥'+study.budget : '本地采集 · ¥0'}}</button>
+        </div>
+        <article v-if="study.summary && !demo" class="summary"><b><i-c :n="demo?'flask-conical':'sparkles'"></i-c>研究简报 · 判断待核实</b><p>{{study.summary}}</p></article>
+        <div class="tabs tr-section-tabs"><button v-for="t in tabs" :class="{current:tab===t[0]}" @click="tab=t[0]">{{t[1]}}<span v-if="t[0]==='results'">{{rows.length}}</span></button></div>
+        <trade-batch v-if="tab==='batch'" :sid="sid" :key="sid"></trade-batch>
+        <trade-intel mode="intel" v-if="tab==='intel'" :sid="sid" :key="sid"></trade-intel>
+        <trade-paths v-if="tab==='paths'&&study.tree" :sid="sid" :key="sid" :tree="study.tree"></trade-paths>
+        <trade-signals v-if="tab==='signals'" :sid="sid" :key="sid"></trade-signals>
+        <section v-if="tab==='materials'" class="materials">
+          <div v-if="!demo" class="tr-row tr-toolbar"><span class="tr-helper tr-grow">在资料库中查找具体型号、表格与图片。</span><button class="secondary" @click="go('catalog',sid)">打开资料库</button></div>
+          <p v-if="!study.materials.length" class="empty">暂时没有文件或网页正文。企业的来源摘录可以在机会详情中查看。</p>
+          <button v-for="m in study.materials" @click="readMaterial(m.id)"><b>#{{m.id}}　{{m.source}}</b><small>{{m.location}}　{{m.models}}</small><p>{{m.excerpt}}</p></button>
+        </section>
+        <section v-if="tab==='logs'">
+          <div class="ledger" v-if="study.ledger.length"><h3>AI 估算用量</h3><p v-for="l in study.ledger">{{date(l.created)}} · {{l.model}} · {{l.purpose}} · 输入 {{l.input_tokens??'—'}} / 输出 {{l.output_tokens??'—'}} tokens · ¥{{money(l.cost)}} · {{bill[l.state]}}</p></div>
+          <ol class="timeline"><li v-for="l in study.logs"><time>{{date(l.created)}}</time><b :class="{bad:l.kind==='失败'}">{{l.kind}}</b><span>{{formatLog(l.message)}}</span></li></ol>
+        </section>
+      </template>
+      <template v-if="view==='leads' || (view==='study' && tab==='results' && study)">
+        <div class="headline" v-if="view==='leads'"><div><h1>客户机会</h1><p>跨研究查看企业、产品匹配和跟进记录。</p></div><button v-if="!demo" class="primary" @click="newStudy"><i-c n="plus"></i-c>新建研究</button></div>
+        <div v-if="review" class="demobar"><i-c n="history"></i-c>已复查 {{review}} 项历史条件，{{rows.filter(r=>r.reconsidered && r.status==='可重谈' && r.product_id===productFilter).length}} 家可重谈。<button class="link" @click="review=0">查看该型号全部客户</button></div>
+        <div class="filters">
+          <label class="find"><i-c n="search"></i-c><input type="search" aria-label="搜索企业" v-model="q" placeholder="企业、域名或型号"></label>
+          <select aria-label="按状态筛选" v-model="statusFilter"><option value="">全部状态</option><option v-for="s in statuses" :value="s">{{s}}</option></select>
+          <select v-if="!sid" aria-label="按产品筛选" v-model="productFilter"><option :value="null">全部型号</option><option v-for="p in products" :value="p.id">{{p.model}}</option></select>
+          <span class="grow"></span>
+          <button v-if="sid&&!demo" @click="newLead" class="secondary"><i-c n="plus"></i-c>补充线索</button>
+          <button v-if="checked.length && !demo" class="secondary" @click="recheck"><i-c n="globe"></i-c>补查官网</button>
+          <button v-if="filtered.length" class="secondary" @click="download"><i-c n="download"></i-c>导出{{checked.length?' '+checked.length+' 条':' CSV'}}</button>
+        </div>
+        <div class="tablebox" v-if="filtered.length" tabindex="0" role="region" aria-label="客户机会表">
+          <table><caption class="sr">客户机会与建议行动</caption><thead><tr>
+            <th scope="col"><input type="checkbox" aria-label="全选筛选结果" :checked="checked.length===filtered.length" @change="checkAll"></th>
+            <th scope="col">企业 / 官网</th><th scope="col">角色判断</th><th scope="col">我方型号</th><th scope="col">跟进状态</th><th scope="col">下一步</th><th scope="col">证据</th>
+          </tr></thead>
+          <tbody><tr v-for="r in paged" @click="openLead(r.id)">
+            <td @click.stop><input type="checkbox" :value="r.id" v-model="checked" :aria-label="'选择 '+r.name"></td>
+            <th scope="row"><button class="company" @click.stop="openLead(r.id)"><span class="initial" :class="'c'+r.company_id%5">{{r.name.slice(0,1).toUpperCase()}}</span><span><b>{{r.name}}</b><small>{{[r.country,r.domain].filter(Boolean).join(' · ')||'待补官网'}}</small></span></button></th>
+            <td data-t="角色判断">{{r.role||'待确认'}}</td><td data-t="我方型号">{{r.model||'—'}}</td>
+            <td data-t="跟进状态"><span class="tag" :class="tone(r.status)">{{r.status}}</span></td>
+            <td data-t="下一步" class="next">{{r.action}}</td><td data-t="证据"><button class="link"><i-c n="files"></i-c>{{r.evidence_count}}</button></td>
+          </tr></tbody></table>
+        </div>
+        <div v-if="!filtered.length" class="empty"><i-c :n="running?'radar':'inbox'"></i-c><h3>{{running?'正在整理资料…':rows.length?'没有匹配的企业':'暂时没有企业机会'}}</h3><p v-if="!rows.length">{{sid?'查看研究资料和进度，或补充有出处的线索。':'新建研究或导入已有客户表，线索将在这里汇总。'}}</p></div>
+        <div class="pages" v-else><span>共 {{filtered.length}} 条机会{{checked.length?' · 已选 '+checked.length+' 条':''}}</span><div class="grow"></div><template v-if="filtered.length>50"><button :disabled="page===1" @click="page--">上一页</button>{{page}} / {{Math.ceil(filtered.length/50)}}<button :disabled="page*50>=filtered.length" @click="page++">下一页</button></template></div>
+      </template>
+    </main>
+  </div>
+</div>
+<dialog ref="popup" :class="{drawer:modal==='lead'||modal==='material'}" aria-labelledby="dialogTitle" @close="modal='';notice=''">
+  <header class="dialogHead"><h1 id="dialogTitle">{{modalTitle}}</h1><form method="dialog"><button class="icon" aria-label="关闭"><i-c n="x"></i-c></button></form></header>
+  <form v-if="modal==='settings'" class="form" @submit.prevent="saveSettings">
+    <p>开启 AI 的任务会把研究目标、资料摘录和部分客户反馈发给所选模型。密钥仅保存在本机，默认使用 DeepSeek。</p>
+    <label>模型服务地址<input v-model.trim="routes.base" type="url" required placeholder="https://api.deepseek.com" @input="routes.compatible_key=''"></label>
+    <label v-if="routes.base!=='https://api.deepseek.com'">兼容服务密钥<input type="password" v-model="routes.compatible_key" placeholder="与 DeepSeek 密钥分开保存" autocomplete="off"></label>
+    <label v-if="routes.base==='https://api.deepseek.com'">DeepSeek API Key<input autofocus type="password" v-model="config.key" :placeholder="cfg.configured?'已配置，留空保留原密钥':'sk-…'" autocomplete="off"></label>
+    <small>密钥明文保存在本机数据库，也可通过 TRADERADAR_DEEPSEEK_API_KEY 环境变量提供。</small>
+    <div class="pair"><label>模型<input required v-model.trim="config.model"></label><label>研究模式<select aria-label="研究模式" v-model="config.thinking"><option :value="false">普通 · 快速判断</option><option :value="true">深入 · 启用思考</option></select></label></div>
+    <div class="pair"><label>输入单价（元 / 百万 tokens）<input required type="number" step="any" min="0.001" v-model.number="config.input_price"></label><label>输出单价（元 / 百万 tokens）<input required type="number" step="any" min="0.001" v-model.number="config.output_price"></label></div>
+    <small>费用按输入和输出用量估算，请按所选模型调整单价。<a href="https://api-docs.deepseek.com/zh-cn/quick_start/pricing/" target="_blank" rel="noopener">查看官方价格 ↗</a></small>
+    <details><summary>按任务分配模型和价格</summary>
+      <p>填写模型名时使用该行价格，留空沿用研究模型与单价。兼容服务需支持 Chat Completions，研究时需要工具调用。</p>
+      <div v-for="slot in [['fast','快速研判'],['draft','多语言草稿'],['vision','图片理解']]" class="tr-model-slot">
+        <label>{{slot[1]}}<input v-model.trim="routes[slot[0]]" :placeholder="config.model"></label>
+        <label>输入单价<input type="number" step="any" min="0.001" v-model.number="routes[slot[0]+'_in']"></label>
+        <label>输出单价<input type="number" step="any" min="0.001" v-model.number="routes[slot[0]+'_out']"></label>
+      </div>
+      <label class="check"><input type="checkbox" v-model="routes.vision_enabled">允许在资料库点选页面后调用视觉模型</label>
+      <button type="button" class="link" @click="listModels">检查已保存服务的模型列表</button><p v-if="serverModels">{{serverModels}}</p>
+    </details>
+    <footer><button v-if="cfg.configured" type="button" class="link" @click="saveSettings(true)">清除本地密钥</button><div class="grow"></div><button class="primary">保存设置</button></footer>
+  </form>
+  <form v-if="modal==='product'" class="form" @submit.prevent="saveProduct">
+    <label>产品名称<input autofocus required v-model.trim="product.name" maxlength="160" placeholder="例如 125 mm 尼龙定向脚轮"></label>
+    <div class="pair"><label>我方型号<input required v-model.trim="product.model" maxlength="100" placeholder="NY-125F"></label><label>起订量（件）<input type="number" min="1" max="1000000000" required v-model.number="product.moq"></label></div>
+    <label>规格与供货说明<textarea rows="3" maxlength="2000" v-model="product.specs" placeholder="材料、尺寸、认证或交期"></textarea></label>
+    <div class="callout" v-if="product.id && product.moq && product.moq!==oldMoq">起订量从 {{oldMoq}} 件调整到 {{product.moq}} 件。保存后复查该型号的历史数量和其他缺口。</div>
+    <details v-if="history.length"><summary>条件记录 · {{history.length}} 版</summary><p v-for="h in history">{{date(h.created)}}　{{h.old_moq?h.old_moq+' → ':''}}{{h.moq}} 件</p></details>
+    <footer><button type="button" class="secondary" @click="close">取消</button><button class="primary">{{product.id?'保存并复查':'保存产品'}}</button></footer>
+  </form>
+  <form class="form" v-if="modal==='newlead'" @submit.prevent="saveLead">
+    <label>企业名称<input autofocus required v-model="entry.name"></label>
+    <div class="pair"><label>官网<input v-model="entry.url" placeholder="example.com"></label><label v-if="!['推测','反例'].includes(entry.category)">客户可订数量<input type="number" min="0" v-model.number="entry.quantity" placeholder="未知可留空"></label></div>
+    <label v-if="!['推测','反例'].includes(entry.category)">其他未满足条件<input v-model="entry.gap" placeholder="例如缺少认证"></label>
+    <div class="pair"><label>来源<input required v-model="entry.source" placeholder="邮件、文件名或网址"></label><label>资料类型<select v-model="entry.category"><option v-for="t in ['原文','客户反馈','推测','反例']">{{t}}</option></select></label></div>
+    <label>原文或判断<textarea required v-model="entry.quote" rows="4"></textarea></label>
+    <footer><button class="primary">保存线索</button></footer>
+  </form>
+  <div class="form" v-if="modal==='material'">
+    <h2>{{material.source}}</h2><small>{{material.location}}</small>
+    <a v-if="isWeb(material.source)" :href="material.source" rel="noreferrer" target="_blank">访问来源 ↗</a>
+    <button class="secondary" v-if="!demo&&/\.(pdf|png|jpe?g|webp|bmp|tiff?)(\?|$)/i.test(material.source)" @click="showCatalog(material)">定位到资料原页</button>
+    <p class="paper">{{material.body}}</p>
+  </div>
+  <div v-if="modal==='lead' && lead" class="leadbody">
+    <div class="flex wrap"><span class="tag" :class="tone(lead.status)">{{lead.status}}</span><span>{{lead.country}}</span><a v-if="lead.url&&!demo" :href="lead.url" target="_blank" rel="noreferrer">{{lead.domain}} ↗</a></div>
+    <article class="callout"><b>下一步</b><p>{{lead.action}}</p></article>
+    <div class="tr-row"><button class="link" @click="close();go('intel',lead.id)">规格对照与关系图 ↗</button>
+    <button class="link" v-if="lead.studies.length" @click="close();go('batch',sid||lead.studies[0].id)">分级与多语言外联 ↗</button></div>
+    <dl>
+      <dt>我方产品</dt><dd>{{lead.product||'未关联产品'}} {{lead.model}}</dd>
+      <dt>供货条件</dt><dd>起订 {{lead.moq??'—'}} 件　·　客户可订 {{lead.quantity??'—'}} 件</dd>
+      <dt>角色判断</dt><dd>{{lead.role||'待确认'}} {{lead.reason}}</dd>
+      <dt>型号候选</dt><dd>{{lead.models||'未提取到型号'}}</dd>
+      <dt>联系信息</dt><dd>{{[lead.emails,lead.phones].filter(Boolean).join(' · ')||'暂无公开联系方式'}}<small v-if="lead.emails||lead.phones">来源摘录，未经可达性验证</small></dd>
+    </dl>
+    <div class="tabs"><button v-for="t in ['来源证据','记录反馈','外联草稿']" :class="{current:leadTab===t}" @click="leadTab=t">{{t}}</button></div>
+    <section v-if="leadTab==='来源证据'">
+      <article class="evidence" v-for="e in lead.evidence">
+        <div class="flex"><span class="pill" :class="{amber:e.category!=='原文'}">{{e.category}}</span><time>{{date(e.created)}}</time></div>
+        <a v-if="isWeb(e.source)" :href="e.source" target="_blank" rel="noreferrer">{{e.source}} ↗</a><b v-else>{{e.source}}</b>
+        <small>{{e.location}}</small><button class="link" v-if="!demo&&/\.(pdf|png|jpe?g|webp|bmp|tiff?)(\?|$)/i.test(e.source)" @click="showCatalog(e)">定位原页</button>
+        <blockquote :cite="isWeb(e.source)?e.source:undefined">{{e.expanded||e.quote.length<=340?e.quote:e.quote.slice(0,340)+'…'}}</blockquote>
+        <button v-if="e.quote.length>340" class="link expand" @click="e.expanded=!e.expanded" :aria-expanded="!!e.expanded">{{e.expanded?'收起原文':'展开完整摘录'}}</button>
+        <small v-if="e.models">型号候选 · {{e.models}}</small><small v-if="e.emails||e.phones">{{e.emails}} {{e.phones}}</small>
+      </article>
+      <h3>关联研究</h3><button v-for="s in lead.studies" class="link" @click="close();go('study',s.id)">{{s.goal}} ↗</button>
+    </section>
+    <section v-if="leadTab==='记录反馈'">
+      <form class="form flush" @submit.prevent="saveFeedback">
+        <div class="pair"><label>当前进度<select aria-label="当前进度" v-model="fb.stage"><option v-for="s in ['待核实','有意向','已联系','已报价','已打样','暂缓','已成交','不跟进']">{{s}}</option></select></label>
+        <label>可订数量（件）<input type="number" min="0" v-model.number="fb.quantity" placeholder="未知可留空"></label></div>
+        <div class="pair"><label>本次结果<select v-model="fb.outcome"><option value="">只更新进度</option><option v-for="name in ['尚未回复','有效回复','收到询价','索取样品','拒绝','丢单','成交']">{{name}}</option></select></label>
+        <label>下次跟进<input type="date" v-model="fb.due" :disabled="['不跟进','已成交'].includes(fb.stage)"></label></div>
+        <label>仍未满足的条件<input v-model="fb.gap" placeholder="如认证、交期。已解决可清空"></label>
+        <label>客户反馈<textarea v-model.trim="fb.note" rows="3" placeholder="记录沟通结果，方便下次复查"></textarea></label>
+        <footer><button class="primary">保存反馈</button></footer>
+      </form>
+      <h3>沟通记录</h3><p v-if="!lead.feedback.length" class="muted">还没有反馈</p>
+      <article class="evidence" v-for="f in lead.feedback"><small>{{date(f.created)}} · {{f.stage}} {{f.outcome}} · 当时起订 {{f.moq??'—'}} 件 {{f.due?' · 约定 '+f.due:''}}</small><p>{{f.note||'已更新进度'}} {{f.gap}}</p></article>
+    </section>
+    <section v-if="leadTab==='外联草稿'" class="form flush">
+      <p>按我方产品和客户名称拟写英文询问，不会发送。使用前请核对收件人、型号与署名。</p>
+      <p v-if="!lead.actionable" class="muted">当前 {{lead.priority}} 级 · {{lead.action}}。请先核实条件再生成草稿。</p><button class="secondary" v-if="lead.actionable&&!lead.draft&&!letter" @click="draft(false)"><i-c n="square-pen"></i-c>生成询问草稿</button>
+      <label>可编辑草稿<textarea v-model="letter" rows="12" lang="en" placeholder="在这里编辑邮件"></textarea></label>
+      <footer><button class="secondary" @click="copy" :disabled="!letter">复制</button><button class="primary" @click="draft(true)">保存草稿</button></footer>
+    </section>
+  </div>
+  <div class="dialogNote" role="status" v-if="notice">{{notice}}</div>
+</dialog>
+<div class="toast" v-if="notice && !modal" role="status">{{notice}}</div>
+</div>
+</body>
+</html>

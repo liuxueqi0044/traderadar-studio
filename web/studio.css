@@ -1,0 +1,78 @@
+/* Shared controls for the investigation, source and change views. */
+.side .brand{margin:21px 8px 23px}
+.side .nav-label{margin:19px 0 4px;letter-spacing:.04em;font-size:11px}
+.side .nav-set{gap:2px;grid-template-columns:minmax(0,1fr)}
+.side .nav-set button,.side .lower button{padding:7px 11px;min-height:35px;font-size:13px}
+.side .lower{padding-top:16px;gap:1px;padding-bottom:10px}
+.side .recent button{min-height:28px}
+.side .identity{margin-top:6px;padding-top:12px}
+.side .today-count{font-size:11px;border-radius:9px;background:#d6eee4;color:#00604d;padding:0 6px;margin-left:auto}
+.tr-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.tr-grow{flex:1 1 185px;min-width:0;overflow-wrap:anywhere}
+.tr-row>*{min-width:0}
+.tr-panel,.tr-signal,.tr-pathline,.tr-event{padding:20px 22px;border:1px solid var(--line);border-radius:13px;margin-bottom:14px;background:#fff;overflow-wrap:anywhere}
+.tr-panel{display:grid;gap:14px}
+.tr-panel.tr-row{display:flex}
+.tr-signals :is(label:not(.check),.tr-panel label:not(.check)),.tr-path label:not(.check){display:grid;gap:5px;color:var(--ink2);font-size:13px}
+.tr-signals form .tr-row,.tr-path form .tr-row,.tr-path form.tr-row{align-items:flex-end}
+.tr-signals form .tr-row.tr-foot{align-items:center}
+.tr-foot{font-size:12px;color:var(--muted);line-height:1.65}
+.tr-foot button,.tr-foot a{font-size:12px}
+.tr-toolbar{margin:24px 0 14px}
+.tr-signal{display:flex;gap:16px}
+.tr-signal.picked,.tr-pathline.chosen{background:#f6fbf8;border-color:#9acdb9}
+.tr-signal>input{margin:5px 0 0}
+.tr-signal h3,.tr-pathline h3{margin:11px 0 7px;line-height:1.6}
+.tr-signal h3 label{font-size:16px!important;color:var(--ink)!important;cursor:pointer}
+.tr-signal p,.tr-pathline p,.tr-watch p,.tr-watch a{font-size:13px;line-height:1.75;margin:6px 0;color:var(--ink2)}
+.tr-signal small,.tr-path small,.tr-signals small{font-weight:400;color:var(--muted);font-size:12px}
+.tr-signal a,.tr-comparison summary,.tr-path summary,.tr-signals a{color:var(--green);font-weight:500;cursor:pointer}
+.tr-signal .tr-excerpt,.tr-pathline .tr-excerpt{font-size:12px;color:var(--muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.tr-selection{position:sticky;bottom:12px;border:1px solid #d8e3dd;padding:14px;border-radius:14px;background:#fff;box-shadow:0 5px 20px #173c301c;z-index:2}
+.tr-selection select,.tr-signals select{width:auto;max-width:230px}
+.tr-selection button{margin-left:auto}
+.tr-error{color:#a6442c!important}
+.tr-event pre{margin:.7em 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto;padding:14px;background:#f7f9f8;border-radius:9px;font:13px/1.8 "Segoe UI","Microsoft Yahei UI",sans-serif}
+.tr-plus{color:#096749}.tr-minus{color:#9e3c21}
+.tr-comparison{margin-top:1em;display:grid;gap:15px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.tr-bars{margin:12px 0;max-width:680px}
+.tr-bars>div{display:grid;grid-template-columns:40px 1fr 145px;align-items:center;gap:8px;font-size:12px;color:var(--ink2)}
+.tr-bars>div>div{background:var(--soft);border-radius:4px;height:10px}
+.tr-bars i{display:block;height:100%;background:#289579;border-radius:4px}
+.tr-bars b{font-variant-numeric:tabular-nums;text-align:right;font-weight:500}
+.tr-pathline{display:grid;grid-template-columns:minmax(200px,1fr) auto 84px;gap:15px;align-items:center}
+.tr-pathstats{display:flex;gap:21px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.tr-pathstats b{display:block;font-size:19px;color:var(--ink);font-weight:600}
+.tr-path details[open] summary{margin-bottom:12px}
+.tr-path code{display:block;padding:10px;background:var(--soft);margin-top:10px;border-radius:8px;font-size:12px}
+.tr-path form>.primary{justify-self:end}
+.tr-anchor{border-left:3px solid #70b699;padding:9px 14px;margin:14px 0;display:flex;gap:9px;align-items:center;flex-wrap:wrap;background:#f5faf8;font-size:13px}
+.tr-sources{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tr-model-slot{padding:14px 0 4px;display:grid;gap:10px;grid-template-columns:1.7fr 1fr 1fr}
+.tr-model-slot input{width:100%;min-width:0}
+.tr-model-slot label{min-width:0;font-size:12px}
+.tr-section-tabs{flex-wrap:wrap;gap:2px 20px}
+.tr-picker{margin:18px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.tr-picker select{max-width:460px}
+.tr-header-label{display:flex;align-items:center;gap:8px}
+.tr-helper{font-size:12px;line-height:1.6;color:var(--muted)}
+.tr-helper button{font-size:12px}
+.tr-headcount{border-radius:16px;background:#e7f5ef;padding:5px 10px;font-size:12px;color:var(--green)}
+@media(max-height:820px){.side .recent{display:none}.side .nav-label{margin-top:13px}.side .lower{padding-top:12px}.side .identity{display:none}.side .brand{margin:16px 8px 18px}}
+@media(max-width:1100px){.tr-pathline{grid-template-columns:1fr auto}.tr-pathstats{grid-row:2;grid-column:1/-1}.tr-pathline .tag{width:fit-content}}
+@media(max-width:680px){.tr-pathline{grid-template-columns:1fr}.tr-comparison{grid-template-columns:1fr}.tr-selection{position:static}.tr-panel,.tr-event,.tr-signal,.tr-pathline{padding:15px}.tr-section-tabs{gap:0 14px}.tr-selection select,.tr-signals select{max-width:100%}.tr-bars>div{grid-template-columns:38px 1fr 110px}.tr-signals .headline{flex-wrap:wrap}.tr-picker select{max-width:100%}}
+.tr-case{border:1px solid var(--line);background:#f5faf7;border-radius:12px;margin:23px 0;display:flex;gap:14px;padding:16px 18px;align-items:center;flex-wrap:wrap;font-size:14px}
+.tr-case>.ic{color:var(--green);width:21px;height:21px}
+.tr-case p,.tr-review-result p{color:var(--muted);font-size:12px;line-height:1.75;margin:5px 0 0}
+.tr-review label.tr-signal{display:flex!important;align-items:flex-start;cursor:pointer;gap:12px!important}
+.tr-review .tr-signal input{flex:none;width:16px;height:16px}
+.tr-review .tr-panel .link{text-align:left;justify-content:flex-start;white-space:normal;overflow-wrap:anywhere}
+.tr-review .tr-toolbar h2,.tr-review h2{font-size:17px;line-height:1.6;margin:0}
+.tr-review .tr-panel{grid-template-columns:minmax(0,1fr)}
+.tr-review .tr-panel.tr-row{display:flex}
+.tr-review-scroll{min-width:0;overflow:auto}
+.tr-review-scroll table{min-width:795px;width:100%;text-align:left}
+.tr-review-scroll :is(th,td){padding:12px 10px;height:auto;white-space:nowrap}
+.tr-review-scroll :is(th,td):first-child{max-width:320px;white-space:normal}
+.tr-review-result{border-top:1px solid var(--line);padding-top:13px}
+

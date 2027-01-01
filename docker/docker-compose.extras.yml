@@ -1,0 +1,44 @@
+name: traderadar-extras
+
+services:
+  searxng:
+    image: searxng/searxng:latest
+    ports:
+      - "127.0.0.1:18080:8080"
+    environment:
+      SEARXNG_SECRET: "${SEARXNG_SECRET:-}"
+      SEARXNG_BASE_URL: http://127.0.0.1:18080/
+      FORCE_OWNERSHIP: "false"
+    volumes:
+      - ./searxng-settings.yml:/etc/searxng/settings.yml:ro
+      - searx-cache:/var/cache/searxng
+
+  maps:
+    image: gosom/google-maps-scraper:latest
+    ports:
+      - "127.0.0.1:18081:8080"
+    command: ["-data-folder", "/gmapsdata"]
+    shm_size: 1gb
+    volumes:
+      - maps-jobs:/gmapsdata
+      - maps-browser:/opt
+
+  reacher:
+    image: reacherhq/backend:latest
+    ports:
+      - "127.0.0.1:18082:8080"
+    environment:
+      RCH__HTTP_PORT: "8080"
+
+  crawl4ai:
+    image: unclecode/crawl4ai:0.9.7
+    ports:
+      - "127.0.0.1:11235:11235"
+    shm_size: 1gb
+    environment:
+      CRAWL4AI_API_TOKEN: "${TRADERADAR_CRAWL4AI_TOKEN:-}"
+
+volumes:
+  searx-cache:
+  maps-jobs:
+  maps-browser:
