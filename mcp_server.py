@@ -159,6 +159,18 @@ def find_opportunities(study_id: int | None = None, query: str = "", page: int =
 
 
 @mcp.tool()
+def create_product(name: str, model: str, moq: int, specs: str = ""):
+    """Create an offer in the live workspace. Use its id in start_research or link_study_product."""
+    return call("products", {"name": name, "model": model, "moq": moq, "specs": specs})
+
+
+@mcp.tool()
+def link_study_product(study_id: int, product_id: int):
+    """Bind an unassigned investigation and its opportunities to an offer. Refresh the board and rerun stale cells."""
+    return call(f"studies/{study_id}/product", {"product_id": product_id})
+
+
+@mcp.tool()
 def product_offers():
     """List the user's current offers and product IDs."""
     return call("products")
@@ -297,7 +309,7 @@ def export_pending_llm_batch(
 
 @mcp.tool()
 def ingest_ai_enrichment_results(study_id: int, items: list[dict]):
-    """Validate and ingest a batch of {ticket, version, result} objects. Idempotent for identical retries."""
+    """Ingest {ticket, version, result} items. Qualification receipts include final values, adjustments and outreach eligibility. Identical retries are idempotent."""
     return call(f"batch/{study_id}/external/import", {"items": items})
 
 

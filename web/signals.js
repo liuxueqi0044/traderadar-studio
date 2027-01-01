@@ -31,8 +31,9 @@ window.TradeSignals = {
     async attach(){
       this.submitting=true;
       try{const r=await api('signals/attach',{ids:this.checked,study_id:this.selected,product_id:this.pid,investigate:this.auto&&!!this.names.length});
-        this.$root.notify('已关联 '+this.checked.length+' 条资料，记录 '+r.companies.length+' 家供应方');
-        this.$root.go('study',r.id,false)}finally{this.submitting=false}
+        this.$root.notify('已关联 '+this.checked.length+' 条资料，记录 '+r.companies.length+' 家供应方'+(r.duplicates?.length?'，请核对疑似重复企业':''));
+        if(r.duplicates?.length)this.$root.go('intel',r.duplicates[0].oid,false);
+        else this.$root.go('study',r.id,false)}finally{this.submitting=false}
     },
     async watchSearch(){
       const f=this.form;

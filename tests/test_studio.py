@@ -177,6 +177,103 @@ def test_sibling_scheduling_and_recovery(api):
         assert len(many(c, "SELECT * FROM paths")) == 2
 
 
+def tool_call(ident, name, args):
+    return {
+        "id": ident,
+        "type": "function",
+        "function": {
+            "name": name,
+            "arguments": args if isinstance(args, str) else json.dumps(args),
+        },
+    }
+
+
+def offline_turns(api, monkeypatch, turns, rounds=2):
+    api.put("/api/settings", json={"key": "offline-key"}).raise_for_status()
+    sid = post(
+        api, "studies", {"goal": "Fixture", "ai": True, "rounds": rounds, "budget": 1}
+    )["id"]
+    requests = []
+
+    def fake(url, **kw):
+        requests.append(kw["json"]["messages"])
+        msg = {"role": "assistant", "content": None, "tool_calls": turns[len(requests)-1]}
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"prompt_tokens": 12, "completion_tokens": 6},
+                "choices": [{"message": msg}],
+            },
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(cloud.httpx, "post", fake)
+    return sid, requests
+
+
+def test_multi_tool_turn_order_protocol_isolation_and_finish(api, monkeypatch):
+    first = [
+        tool_call("a", "search", {"query": "first"}),
+        tool_call("b", "question", "{"),
+        tool_call("c", "question", {"note": "kept"}),
+        tool_call("d", "read", {"id": 99999, "offset": 0}),
+        tool_call("e", "search", {"query": 42}),
+        tool_call("f", "unknown", {}),
+        tool_call("g", "direction", {"query": "last", "reason": "change"}),
+        tool_call("c", "question", {"note": "duplicate"}),
+    ]
+    second = [
+        tool_call("h", "finish", {"answer": "summary"}),
+        tool_call("i", "question", {"note": "after finish"}),
+    ]
+    sid, requests = offline_turns(api, monkeypatch, [first, second], rounds=4)
+    searches = []
+
+    def search(query, limit):
+        searches.append(query)
+        return []
+
+    monkeypatch.setattr(collect, "search", search)
+    assert engine.step()
+    with db() as c:
+        queued = many(c, "SELECT kind FROM jobs WHERE state='queued' ORDER BY id")
+        assert [j["kind"] for j in queued] == ["search", "search", "ai"]
+    assert engine.step() and engine.step() and engine.step() and not engine.step()
+    assert searches == ["first", "last"] and len(requests) == 2
+    _, _, assistant, *results = requests[1]
+    assert assistant["role"] == "assistant" and assistant["tool_calls"][:-1] == first[:-1]
+    ids = [call["id"] for call in assistant["tool_calls"]]
+    assert len(set(ids)) == len(first)
+    assert [r["tool_call_id"] for r in results] == ids
+    assert all(r["role"] == "tool" for r in results)
+    outcomes = [json.loads(r["content"]) for r in results]
+    assert [r["ok"] for r in outcomes] == [True, False, True, False, False, False, True, False]
+    assert "kept" in outcomes[2]["result"] and "重复" in outcomes[-1]["error"]
+    with db() as c:
+        assert one(c, "SELECT open_question FROM paths WHERE study_id=?", sid)["open_question"] == "kept"
+        study = one(c, "SELECT rounds,status,summary FROM studies WHERE id=?", sid)
+        assert study == {"rounds": 2, "status": "done", "summary": "summary"}
+        assert len(many(c, "SELECT id FROM ledger WHERE state='settled'")) == 2
+
+
+@pytest.mark.parametrize("rounds", [1, 2])
+def test_multi_tool_round_and_shared_budget_limits(api, monkeypatch, rounds):
+    calls = [tool_call(str(n), "question", {"note": str(n)}) for n in range(17)]
+    sid, requests = offline_turns(api, monkeypatch, [calls], rounds=rounds)
+    assert engine.step()
+    with db(True) as c:
+        assert one(c, "SELECT open_question FROM paths WHERE study_id=?", sid)["open_question"] == "15"
+        c.execute("UPDATE studies SET budget=spent WHERE id=?", (sid,))
+    assert engine.step() is (rounds == 2)
+    assert not engine.step() and len(requests) == 1
+    with db() as c:
+        jobs = many(c, "SELECT state,result FROM jobs ORDER BY id")
+        assert len(jobs) == rounds and "超出部分未执行" in jobs[0]["result"]
+        if rounds == 2:
+            assert jobs[1]["state"] == "failed" and "共享预算" in jobs[1]["result"]
+        assert len(many(c, "SELECT * FROM ledger")) == 1
+
+
 def test_ai_can_change_direction_and_use_child_evidence(api, monkeypatch):
     api.put("/api/settings", json={"key": "mock-key"}).raise_for_status()
     sid = post(
@@ -263,6 +360,24 @@ def test_ai_can_change_direction_and_use_child_evidence(api, monkeypatch):
         data["tree"]["paths"][1]["failures"] == 0
         and data["tree"]["paths"][1]["candidates"] == 1
     )
+
+
+def test_uk_overlapping_awards_deduplicate_per_winner_before_limit(api, monkeypatch):
+    names = [["Example Group Ltd."], ["Example Group Ltd"], ["Second Ltd"],
+             ["Example Group Ltd","Second Ltd","Third Limited"]]
+    release = {"id":"019272-2023","tender":{"title":"Door maintenance"},
+               "awards":[{"id":str(i),"relatedLots":[f"Lot {i}"],"value":{"amount":100},
+                          "suppliers":[{"name":n} for n in group]} for i,group in enumerate(names,1)]}
+    rows = public_data.parse_uk(release)
+    assert [x["suppliers"] for x in rows] == [["Example Group Ltd."],["Second Ltd"],["Third Limited"]]
+    assert [len(x["lots"]) for x in rows] == [3,2,1]
+    assert len({x["code"] for x in rows}) == 3 and all(x["amount"] is None for x in rows)
+    assert [lot["lot_ids"] for lot in rows[0]["lots"]] == [["Lot 1"],["Lot 2"],["Lot 4"]]
+    raw = [dict(rows[0],code=f"019272-2023/{i}",suppliers=names[i-1],lots=[]) for i in range(1,5)]
+    monkeypatch.setattr(public_data, "uk_notice", lambda code:raw)
+    assert [x["suppliers"] for x in public_data.uk("019272-2023",2)] == [["Example Group Ltd."],["Second Ltd"]]
+    assert len(public_data.group_uk([*rows,*rows])) == 3
+    assert len(public_data.group_uk([*rows,dict(rows[0],code="111111-2025/1")])) == 4
 
 
 def test_public_signal_and_lookup(api, monkeypatch):

@@ -7,7 +7,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import cloud, paths
-from .collect import LIMIT, URL
+from .collect import LIMIT, URL, clean_models
 from .db import add, data_dir, db, dump, enqueue, log, many, one
 from .engine import task_visit
 from .model import brief, settings
@@ -291,7 +291,7 @@ def study_detail(sid: int):
             ),
             materials=many(
                 c,
-                """SELECT id,source,location,substr(body,1,420) AS excerpt,models FROM materials
+                """SELECT id,source,location,substr(body,1,420) AS excerpt,clean_models(models,body) models FROM materials
                                       WHERE study_id=? ORDER BY id DESC LIMIT 150""",
                 sid,
             ),
@@ -310,7 +310,9 @@ def read_brief(sid: int):
 @router.get("/materials/{mid}")
 def read_material(mid: int):
     with db() as c:
-        return one(c, "SELECT * FROM materials WHERE id=?", mid)
+        item = one(c, "SELECT * FROM materials WHERE id=?", mid)
+        item["models"] = clean_models(item["models"], item["body"])
+        return item
 
 
 @router.post("/studies/{sid}/{action}")

@@ -334,7 +334,11 @@ def qualify(ctx):
         )
         if unknown and not explicit:
             blockers.append("缺少已识别的业务角色或明确采购反馈")
-        if assessment.get("tentative"):
+        if not row.get("model"):
+            blockers.append("研究尚未关联我方型号，请先关联产品")
+            if grade in ("S", "A"):
+                grade = "B"
+        elif assessment.get("tentative"):
             blockers.append("拟推型号尚未确认")
         if not anchor:
             blockers.append("尚无可引用的业务原文")
@@ -381,7 +385,7 @@ def gate(ctx):
     if rule == "qualified" and (
         q["tier"] not in ("S", "A") or q["route"] != "目标" or not q.get("best")
     ):
-        return "需 S/A 级目标且有可引用原文 · " + q["reason"]
+        return "需 S/A 级目标且有可引用原文 · " + ("、".join(q.get("blockers") or []) or q["reason"])
     if col["kind"] == "contacts" and q["tier"] == "C":
         return "C 级暂不诊断邮箱 · " + q["reason"]
     if (rule == "has_email" or col["kind"] == "contacts") and not email_list(ctx):
@@ -639,9 +643,8 @@ def check_answer(ctx, obj):
         # The model can lower priority, but cannot override a hard exclusion or evidence floor.
         limits = "SABC"
         tier = limits[max(limits.index(grade), limits.index(base["tier"]))]
-        if base["route"] != "目标" or base["blockers"] or not valid:
-            return {**base, "opinion": obj["reason"], "suggested_tier": grade}
-        return {
+        locked = base["route"] != "目标" or base["blockers"] or not valid
+        result = {**base, "opinion": obj["reason"], "suggested_tier": grade} if locked else {
             **base,
             "tier": tier,
             "suggested_tier": grade,
@@ -652,6 +655,16 @@ def check_answer(ctx, obj):
             "summary": f"{tier} · {obj['role']}",
             "refs": refs,
         }
+        changes = {
+            field: {"suggested": obj[field], "final": result[field]}
+            for field in ("tier", "role", "reason", "next")
+            if obj[field] != result[field]
+        }
+        result["adjustments"] = changes
+        result["adjustment_reason"] = (
+            "；".join(base["blockers"]) or base["reason"] or base["next"]
+        ) if changes else ""
+        return result
     text = obj.get("text")
     if not isinstance(text, str) or not text.strip() or len(text) > 8000:
         raise ValueError("自定义列需返回 1 至 8000 字的 text")

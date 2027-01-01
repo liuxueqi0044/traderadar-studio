@@ -1,5 +1,6 @@
 """Public business signals. Each record retains a stable pointer to the source."""
 
+import hashlib
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -48,6 +49,35 @@ def iso_day(x):
         return x[:10]
 
 
+def group_uk(rows):
+    """One result per notice and named winner. A shared lot belongs to each listed winner."""
+    grouped = {}
+    for row in rows:
+        notice = row["code"].split("/", 1)[0]
+        firms = row.get("suppliers") or []
+        for name in firms or [""]:
+            key = re.sub(r"[.,\s]+", " ", name.casefold()).strip()
+            key = re.sub(r"\blimited$", "ltd", key)
+            # Unawarded notices cannot be attributed to a common supplier.
+            identity = (notice, key or row["code"])
+            if identity not in grouped:
+                grouped[identity] = {**row, "suppliers": [name] if name else [], "lots": []}
+            winner = grouped[identity]
+            lots = row.get("lots") or [{
+                k: row.get(k) for k in ("code","lot_ids","title","amount","currency","start","end","suppliers","excerpt")
+            }]
+            for lot in lots:
+                if not any(previous["code"] == lot["code"] for previous in winner["lots"]):
+                    winner["lots"].append(lot)
+            if len(winner["lots"]) > 1 or len(firms) > 1:
+                winner["code"] = notice + "/supplier-" + hashlib.sha256(key.encode()).hexdigest()[:20]
+                # Joint contract totals are not a supplier's share. Keep amounts by lot.
+                winner["amount"] = None
+                if len(winner["lots"]) > 1:
+                    winner["start"] = winner["end"] = ""
+    return list(grouped.values())
+
+
 def parse_uk(r):
     cid = r.get("id", "")
     if not re.fullmatch(r"\d{5,7}-\d{4}", cid):
@@ -59,7 +89,7 @@ def parse_uk(r):
         if p.get("id") and p.get("name")
     }
     rows = []
-    for award in r.get("awards", []) or [{}]:
+    for index, award in enumerate(r.get("awards", []) or [{}], 1):
         if award.get("status") in {"cancelled", "unsuccessful"}:
             continue
         firms = list(
@@ -83,7 +113,8 @@ def parse_uk(r):
         rows.append(
             {
                 "source": "uk",
-                "code": cid + "/" + str(award.get("id", "")),
+                "code": cid + "/" + str(award.get("id") or index),
+                "lot_ids": award.get("relatedLots") or [str(award.get("id") or index)],
                 "title": contract.get("title")
                 or award.get("title")
                 or tender.get("title")
@@ -103,19 +134,19 @@ def parse_uk(r):
                 "excerpt": desc[:1400],
             }
         )
-    return rows
+    return group_uk(rows)
 
 
 def uk_notice(code):
     with client() as c:
         r = c.get(f"{UK}/Notice/{code}/OCDS/ReleasePackage").raise_for_status().json()
-    return [row for rel in r.get("releases", []) for row in parse_uk(rel)]
+    return group_uk(row for rel in r.get("releases", []) for row in parse_uk(rel))
 
 
 def uk(query, limit):
     exact = re.search(r"\b(\d{5,7}-\d{4})\b", query)
     if exact:
-        return uk_notice(exact[1])
+        return group_uk(uk_notice(exact[1]))[:limit]
     if not query:
         with client() as c:
             package = (
@@ -126,7 +157,7 @@ def uk(query, limit):
                 .raise_for_status()
                 .json()
             )
-        return [row for r in package.get("releases", []) for row in parse_uk(r)][:limit]
+        return group_uk(row for r in package.get("releases", []) for row in parse_uk(r))[:limit]
     # Find a Tender's public keyword form uses a session. Fetch the authoritative
     # OCDS record for each result rather than guessing suppliers from titles.
     endpoint = UK + "/Search/Results"
@@ -171,7 +202,7 @@ def uk(query, limit):
                     raise
     if jobs and not rows:
         raise ValueError("命中公告，但未能取得可读的授标记录，请按编号复查")
-    return rows[:limit]
+    return group_uk(rows)[:limit]
 
 
 def ted(query, limit, country=""):

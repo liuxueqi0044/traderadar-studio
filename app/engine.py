@@ -122,7 +122,7 @@ def run_job(study, kind, p):
     if kind == "ai":
         from .model import decide
 
-        return decide(study)
+        return decide(study, p.get("previous"))
     if kind == "public":
         from .signals import fetch, remember
 

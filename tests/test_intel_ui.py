@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 
-from app import db, engine
+from app import batch_store, db, engine
 from app.main import app
 
 pytestmark = pytest.mark.skipif(
@@ -57,7 +57,7 @@ def test_intel_workbench(tmp_path, monkeypatch):
             name="North Trading",
             url="north.example",
             source="渠道目录",
-            quote="Distributor of Atlas and Vega. On-site maintenance and roll cage repair.",
+            quote="Distributor of Atlas and Vega. On-site maintenance and roll cage repair. " + "Verified catalogue description. " * 14,
             role="备件经销商",
             quantity=700,
         )
@@ -123,12 +123,27 @@ def test_intel_workbench(tmp_path, monkeypatch):
                 page.locator(".ti-row").first.wait_for()
                 capture("today")
                 click("Palletower")
+                proposal = page.get_by_role("button", name="确认合并查看", exact=True)
+                proposal.wait_for()
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                proposal.click()
+                assert proposal.is_visible()
+                with db.db() as c:
+                    assert not c.execute("SELECT 1 FROM intel_links").fetchone()
                 page.get_by_label("同一企业依据").fill("核对注册资料")
                 click("确认同一企业并查")
                 page.get_by_text("撤销并查", exact=True).wait_for()
                 assert "联合证据" in page.locator(".ti-identity").inner_text()
                 click("撤销并查")
                 page.get_by_text("已撤销", exact=False).first.wait_for()
+                click("今日机会")
+                click("North Trading")
+                page.locator(".ti-archive-evidence > summary").click()
+                excerpt = page.locator(".ti-archive-evidence .ti-excerpt").first
+                excerpt.locator("summary").click()
+                assert excerpt.locator("blockquote").is_visible()
+                excerpt.locator("summary").click()
+                assert not excerpt.locator("blockquote").is_visible()
                 click("今日机会")
                 click("Distribution Maintenance")
                 page.locator(".ti-model").first.wait_for()
@@ -204,6 +219,47 @@ def test_intel_workbench(tmp_path, monkeypatch):
                         ).fetchone()[0]
                         == 1
                     )
+                with db.db(True) as c:
+                    batch_store.ensure(c, sid)
+                    run = db.add(
+                        c, "batch_runs", sid=sid, mode="local", language="en",
+                        targets='["contacts"]',
+                    )
+                    hosts = ["mx.protection.outlook.com", "mx.mimecast.com", "mx.titanhq.com"]
+                    for row, host in zip(batch_store.rows(c, sid)[:3], hosts, strict=True):
+                        value = {
+                            "summary": "2 个邮箱 · 已配置 MX，邮箱未核实",
+                            "contacts": [
+                                {"email": f"{kind}@fixture.example", "mx": [host],
+                                 "provider": "其他邮件服务", "status": "已配置 MX，邮箱未核实"}
+                                for kind in ("sales", "support")
+                            ],
+                        }
+                        db.add(
+                            c, "batch_cells", sid=sid, oid=row["oid"], key="contacts",
+                            version=1, rev=row["rev"], run_id=run, state="done",
+                            mode="local", language="en", value=db.dump(value),
+                        )
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.goto(f"{base}/#/batch/{sid}")
+                providers = page.locator(".bt-mail b")
+                providers.first.wait_for()
+                assert set(providers.all_text_contents()) == {"Microsoft 365", "Mimecast", "TitanHQ"}
+                assert page.locator(".bt-table").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+                assert page.locator(".bt-mail > *").evaluate_all(
+                    "els => els.every(e => e.scrollWidth <= e.clientWidth + 1)"
+                )
+                assert page.locator(".bt-mail small").first.inner_text() == "2 个 · 邮箱未核实"
+                assert "已配置 MX" in page.locator(".bt-mail").first.get_attribute("title")
+                capture("compact-mail")
+                providers.filter(has_text="TitanHQ").click()
+                page.locator(".bt-kv dd").filter(has_text="TitanHQ").first.wait_for()
+                with db.db(True) as c:
+                    c.execute("UPDATE batch_versions SET rev=rev+1")
+                page.reload()
+                stale = page.locator(".bt-cell.is-stale .bt-mail").filter(has_text="TitanHQ")
+                stale.wait_for()
+                assert "旧结果 · 待重算" in stale.inner_text()
                 assert not errors, errors
             except Exception:
                 print("browser errors", errors, "text", page.locator("body").inner_text()[:1600])

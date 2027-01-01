@@ -111,6 +111,27 @@ def table(api):
     return api.get("http://testserver/api/batch/1").json()
 
 
+def test_stored_mx_refreshed_on_read_without_dns(api, monkeypatch):
+    from app import contacts
+
+    monkeypatch.setattr(contacts, "_dns", lambda *_: pytest.fail("DNS is not needed"))
+    submit(api, ids=[1], columns=["contacts"])
+    drain()
+    value = {
+        "summary": "1 个邮箱 · 已配置 MX，邮箱未核实",
+        "contacts": [{"mx": ["mx01.titanhq.com"], "provider": "其他邮件服务"}],
+    }
+    with db.db(True) as c:
+        c.execute("UPDATE batch_cells SET value=? WHERE key='contacts'", (db.dump(value),))
+    row = next(x for x in table(api)["cells"] if x["key"] == "contacts")
+    assert row["mail_providers"] == ["TitanHQ"]
+    contact = detail(api, key="contacts")["value"]["contacts"][0]
+    assert contact["provider"] == "TitanHQ"
+    with db.db() as c:
+        saved = c.execute("SELECT value FROM batch_cells WHERE key='contacts'").fetchone()
+    assert json.loads(saved[0]) == value
+
+
 def test_incremental_dag_sse_and_gates(api):
     before = table(api)
     assert len(before["columns"]) == 5

@@ -94,9 +94,9 @@ def models_for(text):
         if any(c.isdigit() for c in m[1]) and len(m[1]) >= 3
     )
     out = {}
-    for _, raw in sorted(found):
+    for pos, raw in sorted(found):
         raw = raw.rstrip("-./")
-        if EXCLUDE.match(raw) or not raw or len(raw) > 36 or MEASURE.fullmatch(raw):
+        if EXCLUDE.match(raw) or not collect.model_candidate(raw, text, pos) or len(raw) > 36 or MEASURE.fullmatch(raw):
             continue
         out.setdefault(compact(raw), raw)
     return list(out.values())[:150]

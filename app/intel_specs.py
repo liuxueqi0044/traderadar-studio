@@ -4,7 +4,7 @@ import re
 import unicodedata
 from functools import lru_cache
 
-from .collect import MODEL
+from .collect import MODEL, model_candidate, without_menu
 
 # Normalized values are displayable as well as comparable. No guessed default units.
 FIELDS = {
@@ -234,16 +234,18 @@ def catalogue(name, specs):
 
 def sections(body, models="", wheel=False):
     """Split at explicit SKU boundaries. Never attach a question or an unrelated URL to a model."""
-    raw = META.sub("", body)
+    raw = META.sub("", without_menu(body))
     raw = re.sub(r"https?://\S+", " ", raw)
     labels = list(LABELED.finditer(raw))
-    tokens = [(m.start(1), m[1]) for m in labels if not IGNORE_MODEL.match(m[1])]
+    tokens = [(m.start(1), m[1]) for m in labels
+              if not IGNORE_MODEL.match(m[1]) and model_candidate(m[1], raw, m.start(1))]
     if not tokens:
-        known = {clean_key(x) for x in re.split(r"[,，;；|\n]", models) if x.strip()}
+        known = {clean_key(x) for x in re.split(r"[,，;；|\n]", models) if model_candidate(x, raw)}
         tokens = [
             (m.start(), m[0])
             for m in MODEL.finditer(raw)
-            if not IGNORE_MODEL.match(m[0]) and (not known or clean_key(m[0]) in known)
+            if not IGNORE_MODEL.match(m[0]) and model_candidate(m[0], raw, m.start())
+            and (not known or clean_key(m[0]) in known)
         ]
     if (
         not tokens
@@ -252,6 +254,7 @@ def sections(body, models="", wheel=False):
         and re.fullmatch(r"[\w./ -]+", models)
         and models.casefold() in raw.casefold()
         and not IGNORE_MODEL.match(models)
+        and model_candidate(models, raw)
     ):
         tokens = [(raw.casefold().index(models.casefold()), models)]
     if not tokens:

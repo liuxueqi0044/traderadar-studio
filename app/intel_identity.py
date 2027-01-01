@@ -39,22 +39,35 @@ def link(c, keeper, attached, reason):
 
 
 def legal_base(name):
-    value = re.sub(r"[\s.()（）,，&/_-]", "", clean_key(name))
-    return re.sub(
-        r"(?:(?:gb|uk|us|germany|usa)?(?:limited|ltd|gmbh|sarl|llc|inc|plc|bv|ag|股份有限公司|有限责任公司|有限公司))+$",
-        "",
-        value,
+    # Require a word boundary before legal forms (e.g. Cisco and Flag are not suffixes).
+    value = re.sub(r"[.·]", "", clean_key(name))
+    value = re.sub(r"[\s,，&()（）/_-]+", " ", value).strip()
+    value = re.sub(r"(?:股份有限公司|有限责任公司|有限公司)$", "", value)
+    value = re.sub(
+        r"(?: (?:limited|ltd|gmbh|sarl|llc|inc|incorporated|plc|bv|ag|kg|co|company|corp|corporation))+$",
+        "", value,
     )
+    value = re.sub(r" (?:gb|uk|us|germany|usa)$", "", value)
+    return value.replace(" ", "")
+
+
+def country_key(value):
+    key = clean_key(value or "")
+    return {"uk":"gb","gbr":"gb","united kingdom":"gb","英国":"gb",
+            "德国":"de","deu":"de","germany":"de","deutschland":"de",
+            "美国":"us","usa":"us","united states":"us"}.get(key, key)
 
 
 def related(c, row):
     """Suggest by normalized business name only. Never persist fuzzy matches."""
     cid = row["company_id"]
-    existing = set(row.get("linked_ids") or [cid])
+    mapping = roots(c, row["demo"])
+    root = mapping.get(cid,cid)
+    existing = {cid,root,*(k for k,v in mapping.items() if v == root)}
     bases = {legal_base(r["name"]) for r in row.get("linked_members", [])} or {legal_base(row["name"])}
     bases.update(
         legal_base(r["alias"])
-        for r in many(c, "SELECT alias FROM intel_aliases WHERE node_id=?", row["node"])
+        for r in many(c, "SELECT alias FROM intel_aliases WHERE node_id=?", row.get("node"))
     )
     proposals = []
     for item in many(
@@ -65,15 +78,25 @@ def related(c, row):
     ):
         if item["id"] in existing:
             continue
-        key = legal_base(item["name"])
-        score = max((ratio(value, key) for value in bases if min(len(value), len(key)) >= 4), default=0)
-        # Numbered subsidiaries and short abbreviations are too ambiguous for automatic suggestions.
-        if score < 88 or (re.search(r"\d", key) and key not in bases):
+        country = country_key(row.get("country"))
+        if country and item["country"] and country_key(item["country"]) != country:
             continue
+        if row.get("domain") and item["domain"] and row["domain"] != item["domain"]:
+            continue
+        key = legal_base(item["name"])
+        if key in {"group","trading","international","global","company","industries","services","holdings"}:
+            continue
+        score = max((ratio(value, key) for value in bases
+                     if min(len(value),len(key)) >= 4 and re.findall(r"\d+", value)==re.findall(r"\d+", key)), default=0)
+        if score < 92 or (score < 100 and len(key) < 10):
+            continue
+        keeper = item["id"] if item["domain"] and not row.get("domain") else cid
         proposals.append(
             dict(
                 item,
                 similarity=round(score),
+                keeper=keeper,
+                attached=cid if keeper == item["id"] else item["id"],
                 reason="去除法人后缀后名称相同" if score == 100 else "名称相近，需核对注册信息",
             )
         )

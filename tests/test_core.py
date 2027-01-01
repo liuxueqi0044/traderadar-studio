@@ -11,6 +11,27 @@ def api(tmp_path, monkeypatch):
         yield client
 
 
+def test_legacy_navigation_hidden_only_in_evidence_preview(api):
+    sid = api.post("/api/demo").json()["id"]
+    body = "Technical details for our H400 panel."
+    quote = (
+        "Downloads Navigation\nHome\nW-80 Panel\nParts\nTraining\nNews\n"
+        "Downloads\nAbout\nContact\nLogin\n☰\nSign Up\nSign In\n" + body
+    )
+    lead = {"name": "Fixture Panels Ltd", "source": "https://panels.example/downloads", "quote": quote}
+    reply = api.post(f"/api/studies/{sid}/leads", json=lead)
+    assert reply.is_success
+    oid = reply.json()["id"]
+    detail = api.get(f"/api/opportunities/{oid}").json()
+    evidence = detail["evidence"][0]
+    assert evidence["preview"] == body
+    assert evidence["quote"] == quote
+    assert evidence["models"] == "H400"
+    profile = api.get(f"/api/intel/company/{oid}").json()
+    assert profile["proofs"][0]["preview"] == body
+    assert profile["proofs"][0]["quote"] == quote
+
+
 def test_moq(api):
     sid = api.post("/api/demo").json()["id"]
     assert api.get("/api/opportunities").json() == []

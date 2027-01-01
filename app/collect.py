@@ -34,6 +34,70 @@ __all__ = [
 MODEL = re.compile(
     r"(?<![\w@])(?:[A-Z]{2,8}[- /]?\d{1,6}[A-Z0-9-]{0,10}|[A-Z]-?\d{2,6}[A-Z0-9-]{0,8})(?!\w)"
 )
+# UK outward codes overlap short SKUs. Prefer a labelled product in that case.
+UK_AREA = r"(?:AB|AL|BA|BB|BD|BH|BL|BN|BR|BS|BT|CA|CB|CF|CH|CM|CO|CR|CT|CV|CW|DA|DD|DE|DG|DH|DL|DN|DT|DY|EC|EH|EN|EX|FK|FY|GL|GU|HA|HD|HG|HP|HR|HS|HU|HX|IG|IP|IV|KA|KT|KW|KY|LA|LD|LE|LL|LN|LS|LU|ME|MK|ML|NE|NG|NN|NP|NR|NW|OL|OX|PA|PE|PH|PL|PO|PR|RG|RH|RM|SA|SE|SG|SK|SL|SM|SN|SO|SP|SR|SS|ST|SW|SY|TA|TD|TF|TN|TQ|TR|TS|TW|UB|WA|WC|WD|WF|WN|WR|WS|WV|YO|ZE)"
+POSTCODE = re.compile(rf"(?i)(?:{UK_AREA}\d{{1,2}}|[A-Z]{{1,2}}\d[A-Z\d]?\s*\d[A-Z]{{2}})")
+NON_PRODUCT = re.compile(
+    r"(?i)(?:(?:ISO|EN|BS|GB|TEL|FAX|VAT|MOQ|QTY|SKU|PCS|MIN|MAX|ZIP|REF|NO|DIN|IEC|HRB|HRA)[ -]?\d"
+    r"|ASR\s+(?:A\s*)?\d|SO(?:9001|14001|45001)\b|ON\s+0\d{2,}|ORE/\d)"
+)
+SKU_LABEL = re.compile(r"(?i)(?:型号|货号|零件号|\b(?:model(?: no\.?)?|sku|part (?:no\.?|number)|artikelnummer))\s*[=：:#-]?\s*$")
+
+
+def model_candidate(code, text="", pos=None):
+    code = code.strip()
+    if not code:
+        return False
+    # A split postcode (e.g. B12 3AB) leaves only its first part in the tokenizer.
+    short = re.fullmatch(r"[A-Z]{1,2}\d[A-Z\d]?", code)
+    if not (short or NON_PRODUCT.match(code) or POSTCODE.fullmatch(code) or re.fullmatch(r"[A-Z]{2,8}/\d{1,6}", code)):
+        return True
+    if pos is None:
+        # Evidence can contain both a postal address and an explicitly labelled SKU.
+        matches = re.finditer(r"(?<![a-z0-9])" + re.escape(code) + r"(?![a-z0-9])", text, re.IGNORECASE)
+        first = next(matches, None)
+        if first and any(model_candidate(code, text, m.start()) for m in matches):
+            return True
+        pos = first.start() if first else -1
+    before = text[max(0, pos-70):pos] if pos >= 0 else ""
+    if SKU_LABEL.search(before):
+        return True
+    after = text[pos+len(code):pos+len(code)+50] if pos >= 0 else ""
+    if short and re.match(r"^[ \t]+\d[A-Z]{2}\b", after):
+        return False
+    if NON_PRODUCT.match(code):
+        return False
+    if POSTCODE.fullmatch(code):
+        # Do not reject a genuine short model immediately followed by physical specifications.
+        return bool(re.match(r"(?i)^[\s,:-]*(?:\d+(?:[.,]\d+)?\s*(?:mm|kg|cm)\b|castors?\b|wheels?\b|脚轮)", after))
+    return short is not None or not re.search(r"(?i)tender|notice|procurement|contract (?:ref|no)|招标|公告编号", before)
+
+
+def without_menu(text):
+    """Old captures can place menu links above a contact page or after its footer."""
+    if "home" not in text[:2200].casefold():
+        return text
+    menu = re.search(r"(?im)^\s*home\s*$[\s\S]{30,1800}?^(?:login|sign in|menu|☰)\s*$", text[:2200])
+    if not menu or len(re.findall(r"(?im)^(?:about|training|news|downloads?|gallery|contact|products?)$", menu[0])) < 3:
+        return text
+    if re.match(r"(?i)^\s*(?:contact|downloads?|training|about|news|careers?|support)\b", text):
+        return text[menu.end():]
+    # Older material captures appended links from the menu *after* the page text.
+    # Keep products in the body, even when the same code occurs again in those links.
+    footer = re.search(r"(?im)^copyright\b[\s\S]{0,900}?^privacy (?:and cookie )?policy\s*$", text)
+    if footer and footer.start() > menu.end():
+        return text[:footer.start()]
+    return text
+
+
+def clean_models(models, text=""):
+    if not models:
+        return models
+    body = without_menu(text or "")
+    return ", ".join(x.strip() for x in re.split(r"[,，;；|\n]", models)
+                     if (not text or body == text or x.strip() in body) and model_candidate(x, body))
+
+
 PHONE = re.compile(
     r"(?:(?:tel(?:ephone)?|phone|电话|mobile|fax)\s*[:：.]?\s*|(?=\+\d))(\+?\d[\d ()\-\.]{6,22}\d)",
     re.IGNORECASE,
@@ -62,14 +126,10 @@ def extract(text):
     phones = unique(
         x for x in PHONE.findall(text) if 7 <= sum(c.isdigit() for c in x) <= 16
     )
-    without_postcodes = re.sub(r"\b[A-Z]{1,2}\d[A-Z\d]?\s+\d[A-Z]{2}\b", "", text)
+    body = without_menu(text)
     models = unique(
-        x
-        for x in MODEL.findall(without_postcodes)
-        if not re.match(
-            r"^(?:ISO|EN|BS|GB|TEL|FAX|VAT|MOQ|QTY|SKU|PCS|MIN|MAX|ZIP|REF|NO)[ -]?\d",
-            x,
-        )
+        m[0] for m in MODEL.finditer(body)
+        if model_candidate(m[0], body, m.start())
     )
     return {"emails": emails, "phones": phones, "models": models}
 

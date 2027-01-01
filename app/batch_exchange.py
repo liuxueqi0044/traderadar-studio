@@ -98,6 +98,22 @@ def receive(c, sid, item):
         "version": cell["version"],
         "duplicate": False,
     }
+    if cell["key"] == "qualify":
+        # Evaluate the same gate as the downstream worker, even if not scheduled yet.
+        skip = rules.gate({
+            **ctx,
+            "inputs": {"qualify": result},
+            "column": store.columns(c, sid)["outreach"],
+        })
+        response.update(
+            final={k: result[k] for k in ("tier", "role", "reason", "next", "route")},
+            adjusted=bool(result["adjustments"]),
+            adjustments=result["adjustments"],
+            adjustment_reason=result["adjustment_reason"],
+            outreach_ready=not skip,
+            outreach_skipped=bool(skip),
+            outreach_skip_reason=skip,
+        )
     add(
         c,
         "batch_receipts",

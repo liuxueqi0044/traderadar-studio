@@ -7,6 +7,8 @@ from collections import defaultdict
 from datetime import date, datetime
 from pathlib import Path
 
+from .acquisition_web import navigation_link
+from .collect import model_candidate, without_menu
 from .db import add, db, dump, many, normalize, one
 from .intel_specs import META, WHEEL, clean_key, sections
 
@@ -61,7 +63,7 @@ DIRECT = re.compile(
 )
 APPLICATIONS = {
     "物流笼车": r"roll[ -]?(?:containers?|pallets?|cages?)|笼车|物流台车|rollbehälter",
-    "工业推车": r"trolleys?|hand trucks?|推车|手推架|transportwagen",
+    "工业推车": r"\btrolleys?\b|\bhand trucks?\b|推车|手推架|transportwagen",
     "医疗设备": r"hospital beds?|medical equipment|医用|病床|医疗设备",
     "仓储物流": r"material handling|warehous(?:e|ing) equipment|仓储设备|物流设备",
     "输送设备": r"conveyor|输送(?:机|线)|fördertechnik",
@@ -309,10 +311,65 @@ def _sentences(body):
             yield p.strip()[:1300]
 
 
+TROLLEY_COMPONENTS = re.compile(
+    r"(?i)\b(?:doors?|gates?|shutters?|windows?|hardware|sliding|hinges?|hoists?|cranes?|"
+    r"motors?|gearboxes?|actuators?|openers?|electromechanical|lighting|luminaires?|"
+    r"spotlights?|curtains?|monorails?|gantries|gantry|overhead track|cable carriers?)\b"
+    r"|滑升门|门机|门窗|五金|电机|机电|照明|起重机|吊轨|滑车"
+)
+TRANSPORT = re.compile(
+    r"(?i)\b(?:hand trucks?|transportwagen)\b|推车|手推架|"
+    r"\b(?:platform|warehouse|shopping|luggage|picking|catering|service|industrial|"
+    r"tool|sack|medical|transport|laundry|shelf|material handling|wheeled)\s+trolleys?\b|"
+    r"\btrolleys?\s+(?:with (?:four |[24] )?(?:wheels|castors|casters)|for (?:transport|moving|carrying))"
+    r"|\b(?:casters?|castors?)\s+for\s+trolleys?\b"
+)
+
+
+def transport_trolley(text, context):
+    """A trolley can be a rail-mounted carriage. Require local cart evidence in those trades."""
+    if TRANSPORT.search(text):
+        return True
+    if re.search(r"(?i)\b(?:track|rail|beam|chain|belt|operator|drive|cable|roller|motorized)[ -]trolleys?\b|"
+                 r"\btrolleys?[ -](?:assembly|carriage|drive|rail|track|operator|arm|bracket|opener)\b", text):
+        return False
+    return not TROLLEY_COMPONENTS.search(context)
+
+
+INDUSTRIES = {
+    "工业门及配件": r"\b(?:(?:industrial|sectional|overhead|high[- ]speed|roller shutter)\s+(?:sectional |overhead )?doors?|door (?:components|parts|operators)|sektionaltore?n?|rolltore?n?|industrietore?n?|schnelllauftore?n?)\b|工业门|滑升门|卷帘门|门机配件",
+    "照明设备": r"\b(?:industrial lighting|commercial lighting|lighting (?:fixtures|systems|equipment|manufacturer)|LED (?:lighting|luminaires?|fixtures))\b|工业照明|商业照明|照明灯具|照明设备",
+    "建筑五金": r"\b(?:(?:architectural|builders'?|window|door|furniture) hardware|door hinges|window fittings)\b|建筑五金|门窗五金|家具五金",
+    "机电设备": r"\b(?:electromechanical (?:equipment|components|systems|drives)|electric motors?|industrial gearboxes|motor drives)\b|机电设备|机电组件|工业电机|减速电机",
+}
+
+
+def industries(c, demo, src, ctx):
+    # Only specific product phrases, supported by the same sentence or a catalogue heading.
+    if ctx["origin"] in ("推测", "反例", "客户反馈"):
+        return
+    found = {}
+    for line in _sentences(without_menu(ctx["quote"])[:12000]):
+        if NEG.search(line) or UNCERTAIN.search(line) or re.search(r"(?i)授标公告|中标公告|contract award|invitation to tender", line):
+            continue
+        roles = [k for k, pat in ROLES.items() if k != "使用" and re.search(pat, line, re.IGNORECASE)]
+        if not roles and (
+            len(line) > 110 or re.search(ROLES["使用"], line, re.IGNORECASE)
+            or re.search(r"(?i)\b(?:purchase|buy|seek|looking for|our customers?)\b|采购|求购|客户使用", line)
+        ):
+            continue
+        for name, pattern in INDUSTRIES.items():
+            if re.search(pattern, line, re.IGNORECASE) and (name not in found or (roles and found[name][0] == "经营")):
+                found[name] = (roles[0] if roles else "经营", line)
+    for name, (role, line) in found.items():
+        fact(c, src, node(c, demo, "应用", name), role, ctx, quote=line)
+
+
 def scan(c, demo, src, ctx, models="", wheel=False):
     body = ctx["quote"]
     if not body.strip():
         return
+    industries(c, demo, src, ctx)
     for model, span, params in sections(body, models, wheel):
         if not span:
             continue
@@ -327,6 +384,10 @@ def scan(c, demo, src, ctx, models="", wheel=False):
             )
         dst = node(c, demo, "对方型号", model, scope=scope)
         fact(c, src, dst, "列出型号", ctx, quote=span, params=params)
+    context = ""
+    if re.search(r"(?i)\btrolleys?\b", body):
+        subject = one(c, "SELECT name FROM intel_nodes WHERE id=?", src)["name"]
+        context = " ".join([subject, ctx.get("location") or "", body[:5000]])
     seen = set()
     for text in _sentences(body):
         if re.search(
@@ -339,6 +400,8 @@ def scan(c, demo, src, ctx, models="", wheel=False):
             dst = node(c, demo, "品牌", name)
             fact(c, src, dst, rel, ctx, quote=text)
         apps = [k for k, pat in APPLICATIONS.items() if re.search(pat, text, re.IGNORECASE)]
+        if "工业推车" in apps and not transport_trolley(text, text + " " + context):
+            apps.remove("工业推车")
         roles = [k for k, pat in ROLES.items() if re.search(pat, text, re.IGNORECASE)]
         # An official list names the channel; it does not make the publisher a dealer.
         if DEALERS.search(text) and "经销" in roles and not DIRECT.search(text):
@@ -412,7 +475,7 @@ def observe(c, study, oid, eid, raw_name=""):
 
 def _listed(c, demo, ctx, brand, company, url="", strong=True):
     company = _short(company)
-    if not company or not brand or NOISE.match(company) or clean_key(company) == clean_key(brand):
+    if not company or not brand or NOISE.match(company) or navigation_link(company, url) or clean_key(company) == clean_key(brand):
         return
     src = company_node(c, demo, company, url)
     dst = node(c, demo, "品牌", brand)
@@ -561,6 +624,7 @@ def observe_page(c, study, oid, page):
             or host == row["domain"]
             or not label
             or NOISE.match(label)
+            or navigation_link(label, href)
             or re.search(
                 r"(?i)privacy|cookie|terms|web design|wordpress|powered by|版权所有|备案|隐私", label
             )
@@ -592,6 +656,19 @@ def observe_page(c, study, oid, page):
 
 
 def sync():
+    # Older databases already marked these sources as scanned. Append only the
+    # new industry edges once, preserving all original IDs and manual decisions.
+    with db() as c:
+        backfill = not c.execute("SELECT 1 FROM intel_seen WHERE kind='industry-v1' AND ref=0").fetchone()
+    if backfill:
+        with db(True) as c:
+            for row in c.execute("""SELECT n.demo,v.node_id src,e.id eid,e.source,e.location,e.quote,
+                    e.category origin,e.created observed,co.country region,
+                    (SELECT min(study_id) FROM observations WHERE evidence_id=e.id) study_id
+                    FROM intel_seen v JOIN intel_nodes n ON n.id=v.node_id JOIN evidence e ON e.id=v.ref
+                    JOIN companies co ON co.id=n.company_id WHERE v.kind='e'"""):
+                industries(c, row["demo"], row["src"], dict(row))
+            c.execute("INSERT OR IGNORE INTO intel_seen(kind,ref) VALUES('industry-v1',0)")
     # Do not take a write lock just to display an already up-to-date board.
     for key, table in (("e", "evidence"), ("m", "materials"), ("j", "jobs")):
         missing = f"SELECT id FROM {table} t WHERE NOT EXISTS(SELECT 1 FROM intel_seen v WHERE v.kind=? AND v.ref=t.id)"
@@ -677,8 +754,39 @@ FACTS_SQL = """SELECT f.*,s.kind src_kind,s.name src_name,s.url src_url,s.compan
              WHERE s.demo=?"""
 
 
+def visible_fact(c, r, sources):
+    # Historical machine classifications are projected, never deleted or re-written.
+    if r["origin"] in ("人工记录", "人工修正"):
+        return True
+    if r["origin"] == "网页外链":
+        return not navigation_link(r["dst_name"], r["dst_url"])
+    model = r["dst_kind"] == "对方型号"
+    trolley = r["dst_kind"] == "应用" and r["dst_name"] == "工业推车"
+    if not model and not trolley:
+        return True
+    # A split fact may lack the adjacent SKU label or the company's business context.
+    # Retrieve the evidence once per source for both the company and network views.
+    eid, mid = r["eid"], r["mid"]
+    body = r["quote"]
+    if eid or mid:
+        key = (eid, mid)
+        if key not in sources:
+            raw = (one(c, "SELECT quote FROM evidence WHERE id=?", eid)["quote"] if eid
+                   else one(c, "SELECT body FROM materials WHERE id=?", mid)["body"])
+            cleaned = without_menu(raw)
+            sources[key] = cleaned, cleaned != raw
+        body, stripped = sources[key]
+        if model and stripped and r["dst_name"].casefold() not in body.casefold():
+            return False
+    if model:
+        return model_candidate(r["dst_name"], body)
+    return transport_trolley(r["quote"], " ".join([r["src_name"], r["location"], body[:5000], r["quote"]]))
+
+
 def facts(c, demo, condition="", *params):
-    rows = many(c, FACTS_SQL + condition + " ORDER BY f.id DESC", demo, *params)
+    sources = {}
+    rows = [r for r in many(c, FACTS_SQL + condition + " ORDER BY f.id DESC", demo, *params)
+            if visible_fact(c, r, sources)]
     today = datetime.now().astimezone().date().isoformat()
     groups = defaultdict(list)
     for r in rows:
@@ -742,6 +850,23 @@ def shared_channels(rows):
 def network(c, demo, focus=None, q="", sid=None, offset=0, relation=""):
     terms = [demo]
     where = "n.demo=?"
+    # Filter before pagination. A shared node remains visible if any relevant
+    # observation supports it, including a manual correction or labelled SKU.
+    hidden, supported = set(), set()
+    sources = {}
+    candidates = """SELECT f.dst,f.eid,f.mid,f.origin,f.quote,f.location,d.name dst_name,d.kind dst_kind,
+                    d.url dst_url,s.name src_name FROM intel_facts f
+                    JOIN intel_nodes d ON d.id=f.dst JOIN intel_nodes s ON s.id=f.src
+                    WHERE d.demo=? AND d.company_id IS NULL
+                    AND (d.kind IN ('对方型号','企业') OR d.name='工业推车')"""
+    for item in c.execute(candidates + (" AND f.study_id=?" if sid else ""), (demo, sid) if sid else (demo,)):
+        (supported if visible_fact(c, item, sources) else hidden).add(item["dst"])
+    hidden.difference_update(supported)
+    if hidden:
+        where += " AND n.id NOT IN (SELECT value FROM json_each(?))"
+        terms.append(dump(list(hidden)))
+        if focus in hidden:
+            focus = None
     if sid:
         where += """ AND (n.company_id IN (SELECT o.company_id FROM opportunities o JOIN results r
             ON o.id=r.opportunity_id WHERE r.study_id=?) OR EXISTS(SELECT 1 FROM intel_facts f

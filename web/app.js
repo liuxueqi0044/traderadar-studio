@@ -464,7 +464,7 @@ const app = createApp({
       this.show("newlead");
     },
     async saveLead() {
-      await api("studies/" + this.sid + "/leads", {
+      const saved = await api("studies/" + this.sid + "/leads", {
         ...this.entry,
         quantity: this.entry.quantity === "" ? null : this.entry.quantity,
       });
@@ -472,7 +472,10 @@ const app = createApp({
       this.q = "";
       this.statusFilter = "";
       await this.refresh();
-      this.notify("已记录线索和来源");
+      if (saved.duplicates?.length) {
+        this.notify("已保存线索，发现疑似重复企业，请核对后确认");
+        this.go("intel", saved.id);
+      } else this.notify("已记录线索和来源");
     },
     async saveFeedback() {
       this.lead = await api("opportunities/" + this.lead.id + "/feedback", {

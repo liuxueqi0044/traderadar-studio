@@ -48,13 +48,21 @@ MCP 客户端按需启动适配器。无需把模型密钥写到 MCP 配置里�
 | 目标 | 常用工具 |
 |---|---|
 | 了解当前工作 | `studies`、`research_brief`、`research_paths`、`product_offers`、`find_opportunities` |
+| 维护供货方案 | `create_product`、`link_study_product` |
 | 研究新线索 | `start_research`、`continue_research`、`discover_leads`、`discover_paths`、`crawl_domain_bundle`、`verify_contacts` |
 | 查资料 | `catalog_search`、`similar_images`、`read_material`、`company_profile`、`relationships`、`record_relationship` |
 | 市场与变化 | `public_markets`、`attach_public_records`、`watch_changes` |
 | 提交结果 | `assign_path`、`report_findings`、`batch_board`、`request_enrichment`、`export_pending_llm_batch`、`ingest_ai_enrichment_results`、`read_cell`、`crm_rows` |
 | 复盘 | `review_followups`、`trial_supply`、`review_yield`、`open_offer` |
 
-读取简报中的版本，调用 `assign_path` 领取一条分支。使用返回的新版本调用 `report_findings`，每次提交用新的 token，网络重试沿用原 token。传 `release=true` 交回后台。过期写回只保留为资料。同一项证据重复提交不会增加原始证据数。批量领取与写回的字段见 BATCH.md。
+### 从空库到外联草稿
+
+1. 调用 `create_product(name, model, moq, specs)` 创建供货方案。将返回的 `id` 作为 `product_id` 传给 `start_research`，用 `text` 或 `urls` 提供研究起点。已有产品可通过 `product_offers` 查询。
+2. 如需补录证据，从 `research_brief` 的「归属」读取版本并用 `assign_path` 领取分支。用返回的新版本调用 `report_findings`，填写企业、出处和原文。角色与采购量只在有依据时填写。每次提交用新的 token，网络重试沿用原 token。传 `release=true` 交回后台。过期写回只保留为资料。
+3. 调用 `batch_board(study_id)`，从 `rows` 选取机会编号 `oid`。调用 `request_enrichment`，将机会编号列表传给 `ids`，将 `columns` 设为 `["qualify", "outreach"]`。选择 `mode="local"` 可由本地规则处理。默认的 `external` 模式需要按[批量交接说明](BATCH.md#外部-agent)领取任务、写回并继续领取下游任务。
+4. 用 `read_cell(study_id, oid, "outreach")` 查看结果。`done` 时可读取邮件和 WhatsApp 草稿，系统不会自动发送。`skipped` 时先核对原因，补充缺失信息后再重跑。
+
+已有研究未选定型号时，可调用 `link_study_product(study_id, product_id)`。同一型号重复关联返回 `linked=0`。如果正在处理任务、已绑定其他型号、机会由多个研究共用，或企业已有该型号的销售记录，请按提示待任务结束或另开研究。关联成功后刷新批量表，重跑标记为待重算的列。
 
 也可以在项目目录直接执行以下命令。编号 1 需要替换为自己的研究或客户机会编号。
 

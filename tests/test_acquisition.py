@@ -286,6 +286,45 @@ def test_optional_crawl4ai(monkeypatch):
     assert "100 mm" in page["text"] and page["provider"] == "crawl4ai"
 
 
+@pytest.mark.parametrize("query,city,country,expected", [
+    ("door parts UK", "", "UK", "door parts UK"),
+    ("door parts uk UK", "Leeds, UK", "UK", "door parts Leeds UK"),
+    ("industrial doors United Kingdom", "", "UK", "industrial doors UK"),
+    ("lifts usa", "", "USA", "lifts USA"),
+    ("UK door parts", "", "UK", "UK door parts UK"),
+    ("example.co.uk", "", "UK", "example.co.uk UK"),
+    ("fittings deutschland", "", "Deutschland", "fittings Deutschland"),
+    ("Fenster Deutschland", "", "Germany", "Fenster Germany"),
+    ("Fenster DEU", "Berlin 德国", "DE", "Fenster Berlin DE"),
+    ("example.de", "", "德国", "example.de 德国"),
+])
+def test_discovery_country_suffix_only(monkeypatch, query, city, country, expected):
+    from app import acquisition_sources as sources
+    seen = []
+    def fake(source, text, *args):
+        seen.append(text)
+        return [{"title":"Fixture","url":"https://fixture.example/"}]
+    monkeypatch.setattr(sources, "_request", fake)
+    result = sources.discover(query, city=city, country=country, sources=["web"])
+    assert result["query"] == expected and seen == [expected]
+
+
+@pytest.mark.parametrize("host,expected", [
+    ("MX01.TitanHQ.com.", "TitanHQ"),
+    ("spamtitan.com", "TitanHQ"),
+    ("us-smtp-inbound-1.mimecast.com", "Mimecast"),
+    ("example.mail.protection.outlook.com", "Microsoft 365 / Outlook"),
+    ("mx1.pphosted.com", "Proofpoint"),
+    ("mx1.ess.barracudanetworks.com", "Barracuda"),
+    ("mx.not-titanhq.com", ""),
+    ("titanhq.com.example", ""),
+])
+def test_mail_provider_boundaries(host, expected):
+    from app.contacts import mail_provider
+
+    assert mail_provider([host]) == expected
+
+
 def test_dns_null_missing_and_provider(monkeypatch):
     calls = []
 

@@ -135,6 +135,11 @@
 .tr-intel .ti-source { margin: 8px 0 5px; border-left: 2px solid #bad9cd; padding: 1px 0 1px 12px; }
 .tr-intel .ti-source blockquote { color: var(--ink2); font-size: 13px; white-space: pre-wrap; max-height: 195px; overflow-y: auto; }
 .tr-intel .ti-source small { font-size: 12px; margin-top: 4px; }
+.tr-intel .ti-excerpt summary { cursor: pointer; color: var(--ink2); font-size: 13px; overflow-wrap: anywhere; }
+.tr-intel .ti-excerpt summary b { color: var(--teal); margin-left: 6px; white-space: nowrap; }
+.tr-intel .ti-excerpt:not([open]) summary b:last-child,
+.tr-intel .ti-excerpt[open] summary :is(span,b:first-of-type) { display: none; }
+.tr-intel .ti-excerpt blockquote { overflow-wrap: anywhere; max-height: 45vh; }
 .tr-intel .ti-alert, .tr-intel .ti-pending { font-size: 13px; padding: 10px 14px; border-radius: 8px; display: flex; align-items: center; gap: 7px; margin-bottom: 14px; }
 .tr-intel .ti-alert { justify-content: space-between; background: #fff4ea; color: #913916; }
 .tr-intel .ti-pending { background: var(--ti-wash); color: var(--muted); }

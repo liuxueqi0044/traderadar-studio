@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -25,7 +26,10 @@ def dump(value):
 
 @contextmanager
 def db(write=False):
+    from .collect import clean_models
+
     c = sqlite3.connect(data_dir() / "studio.sqlite3", timeout=15)
+    c.create_function("clean_models", 2, clean_models, deterministic=True)
     c.row_factory = sqlite3.Row
     try:
         c.execute("PRAGMA foreign_keys=ON")
@@ -305,7 +309,7 @@ def opportunities(c, sid=None, oid=None, demo=0):
         c,
         """SELECT o.*,co.name,co.url,co.domain,co.country,co.demo,p.name AS product,p.model,p.moq,
         count(e.id) AS evidence_count,group_concat(DISTINCT nullif(e.emails,'')) AS emails,
-        group_concat(DISTINCT nullif(e.models,'')) AS models, group_concat(DISTINCT nullif(e.phones,'')) AS phones,
+        group_concat(DISTINCT nullif(clean_models(e.models,e.quote),'')) AS models, group_concat(DISTINCT nullif(e.phones,'')) AS phones,
         min(e.source) AS source FROM opportunities o JOIN companies co ON co.id=o.company_id
         LEFT JOIN products p ON p.id=o.product_id LEFT JOIN evidence e ON e.opportunity_id=o.id WHERE """
         + " AND ".join(where)
@@ -390,15 +394,35 @@ def assessed_rows(c, sid=None, oid=None, demo=0):
     return result
 
 
+def evidence_preview(item, limit):
+    """Offer a shorter reading view while keeping the captured quote intact."""
+    from .collect import without_menu
+
+    quote = item["quote"]
+    body = without_menu(quote)
+    if body != quote:
+        body = re.sub(r"(?i)^(?:(?:☰|sign in|sign up|login|menu)\s+)+", "", body.lstrip())
+    if not body.strip():
+        body = quote
+    if body != quote or len(body) > limit:
+        item["preview"] = body[:limit] + ("…" if len(body) > limit else "")
+
+
 def detail(c, oid):
     rows = assessed_rows(c, oid=oid)
     if not rows:
         raise HTTPException(404, "机会不存在")
+    from .collect import clean_models
+    from .intel_identity import related
+
+    evidence = many(c, "SELECT * FROM evidence WHERE opportunity_id=? ORDER BY id DESC", oid)
+    for item in evidence:
+        item["models"] = clean_models(item["models"], item["quote"])
+        evidence_preview(item, 340)
     return dict(
         rows[0],
-        evidence=many(
-            c, "SELECT * FROM evidence WHERE opportunity_id=? ORDER BY id DESC", oid
-        ),
+        duplicates=related(c, rows[0])["duplicates"],
+        evidence=evidence,
         feedback=many(
             c, "SELECT * FROM feedback WHERE opportunity_id=? ORDER BY id DESC", oid
         ),

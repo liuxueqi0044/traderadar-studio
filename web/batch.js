@@ -70,6 +70,7 @@
           stale: "待重算",
         },
         marks: {
+          done: "circle-check",
           pending: "clock-3",
           running: "loader-circle",
           waiting: "bot",
@@ -218,6 +219,9 @@
       summary(row, key) {
         const cell = this.at(row, key);
         if (!cell) return "未运行";
+        if (key === "contacts" && cell.mail_providers?.length && ["done","stale"].includes(cell.state))
+          return (cell.state === "stale" ? "待重算 · " + cell.reason + " · " : "") +
+            cell.mail_providers.join(" / ") + " · " + cell.summary;
         return cell.state === "done"
           ? cell.summary
           : this.states[cell.state] + (cell.reason ? " · " + cell.reason : "");
@@ -633,10 +637,17 @@
           </div></th>
           <td v-for="col in board.columns" :key="col.key">
             <button class="bt-cell" :class="'is-'+(at(row,col.key)?.state||'blank')" @click="openCell(row.oid,col.key)" :aria-label="row.name+' '+col.label+' '+summary(row,col.key)">
-              <template v-if="at(row,col.key)?.state==='done'">
+              <template v-if="col.key==='contacts' && at(row,col.key)?.mail_providers?.length && ['done','stale'].includes(at(row,col.key).state)">
+                <i-c :n="marks[at(row,col.key).state]"></i-c>
+                <span class="bt-mail" :title="summary(row,col.key)">
+                  <b>{{at(row,col.key).mail_providers.map(x=>x.replace(' / Outlook','').replace(' / Gmail','')).join(' · ')}}</b>
+                  <small>{{at(row,col.key).state==='stale'?'旧结果 · 待重算':at(row,col.key).summary.replace(' 个邮箱 · 已配置 MX，邮箱未核实',' 个 · 邮箱未核实')}}</small>
+                </span>
+              </template>
+              <template v-else-if="at(row,col.key)?.state==='done'">
                 <span v-if="col.key==='qualify'" class="bt-grade" :class="'tier-'+at(row,col.key).tier">{{at(row,col.key).tier}}</span>
                 <i-c v-else :n="at(row,col.key).edited?'pencil':'circle-check'"></i-c>
-                <span class="bt-result">{{col.key==='qualify'?at(row,col.key).summary.replace(/^[SABC] · /,''):at(row,col.key).summary}}</span>
+                <span class="bt-result" :title="at(row,col.key).adjustment_reason||''">{{col.key==='qualify'?at(row,col.key).summary.replace(/^[SABC] · /,''):at(row,col.key).summary}}</span>
               </template>
               <template v-else-if="at(row,col.key)"><i-c :n="marks[at(row,col.key).state]"></i-c><span class="bt-result">{{summary(row,col.key)}}</span></template>
               <template v-else><i-c n="circle-plus"></i-c>{{col.key==='fetch'?'按需补采':'未运行'}}</template>

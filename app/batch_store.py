@@ -245,7 +245,7 @@ def rows(c, sid, ids=None):
 def facts(c, oid):
     return many(
         c,
-        """SELECT id,category,source,location,quote,models,emails,phones,created
+        """SELECT id,category,source,location,quote,clean_models(models,quote) models,emails,phones,created
                       FROM evidence WHERE opportunity_id=? ORDER BY id DESC""",
         oid,
     )
@@ -292,9 +292,23 @@ def cell_view(cell, version, full=False):
     if view["state"] == "stale" and cell["state"] != "stale":
         view["reason"] = "资料已更新或领取凭据已到期，请重新运行"
     value = json.loads(cell["value"])
+    if cell["key"] == "contacts":
+        from .contacts import mail_provider
+
+        providers = []
+        for contact in value.get("contacts", []):
+            name = mail_provider(contact.get("mx")) or contact.get("provider")
+            if name:
+                contact["provider"] = name
+                if name not in providers:
+                    providers.append(name)
+        view["mail_providers"] = providers
     view["summary"] = str(value.get("summary", ""))[:180]
     view["tier"] = value.get("tier", "")
     view["route"] = value.get("route", "")
+    if cell["key"] == "qualify":
+        view["adjustment_reason"] = value.get("adjustment_reason", "")
+        view["outreach_ready"] = bool(value.get("outreach_ready")) and view["state"] == "done"
     view["refs"] = json.loads(cell["refs"])
     if full:
         view.update(value=value, expires=cell["expires"])

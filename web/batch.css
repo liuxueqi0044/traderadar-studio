@@ -581,6 +581,20 @@
 .tr-batch .bt-body .bt-error {
   color: #a23f2c;
 }
+.tr-batch .bt-mail { display: grid; min-width: 0; text-align: left; gap: 2px; }
+.tr-batch .bt-mail :is(b,small) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-batch .bt-mail b { color: var(--bt-ink); font-size: 12px; font-weight: 600; }
+.tr-batch .bt-mail small { color: var(--bt-weak); font-size: 11px; }
+@container batch (740px <= width < 1130px) {
+  .tr-batch table { width: 100%; table-layout: fixed; }
+  .tr-batch :is(th,td) { width: 144px; min-width: 130px; }
+  .tr-batch .bt-fixed { width: 182px; min-width: 162px; }
+  .tr-batch .bt-colhead { padding: 4px 5px; }
+  .tr-batch .bt-colhead .bt-mini { width: 22px; }
+  .tr-batch .bt-cell { padding: 5px 8px; height: 54px; gap: 5px; }
+  .tr-batch .bt-company, .tr-batch .bt-company-head { padding: 0 8px; gap: 7px; }
+  .tr-batch .bt-head, .tr-batch .bt-actions, .tr-batch .bt-filters { gap: 6px; }
+}
 @container batch (width < 740px) {
   .tr-batch .bt-head {
     padding: 10px;

@@ -6,7 +6,7 @@ from datetime import date
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -181,6 +181,42 @@ def opportunity_count(demo: bool = False):
 
 class Offer(Input):
     product_id: int
+
+
+@app.post("/api/studies/{sid}/product")
+def link_study_product(sid: int, body: Offer):
+    with db(True) as c:
+        study = one(c, "SELECT * FROM studies WHERE id=? AND demo=0", sid)
+        target = one(c, "SELECT id,model FROM products WHERE id=? AND demo=0", body.product_id)
+        if study["product_id"] == target["id"]:
+            return dict(study, linked=0, model=target["model"])
+        if study["product_id"] is not None:
+            raise HTTPException(409, "研究已关联其他型号，请为新型号另开研究")
+        if c.execute(
+            """SELECT 1 FROM jobs WHERE study_id=? AND state='running'
+               UNION ALL SELECT 1 FROM batch_cells WHERE sid=? AND state IN ('running','pending')""",
+            (sid, sid),
+        ).fetchone():
+            raise HTTPException(409, "研究或批次正在执行，请等待当前步骤完成")
+        # The same opportunity can belong to several studies. Do not silently reassign it
+        # or merge two sales histories when the SKU already has its own opportunity.
+        conflict = c.execute(
+            """SELECT o.id FROM results r JOIN opportunities o ON r.opportunity_id=o.id
+               WHERE r.study_id=? AND (o.product_id IS NOT NULL OR EXISTS
+                   (SELECT 1 FROM results x WHERE x.opportunity_id=o.id AND x.study_id<>?)
+                   OR EXISTS (SELECT 1 FROM opportunities x WHERE x.company_id=o.company_id AND x.product_id=?))""",
+            (sid, sid, target["id"]),
+        ).fetchone()
+        if conflict:
+            raise HTTPException(409, f"机会 #{conflict[0]} 已共享或已有该型号记录，请另开研究，原记录未修改")
+        c.execute("UPDATE studies SET product_id=? WHERE id=?", (target["id"], sid))
+        linked = c.execute(
+            """UPDATE opportunities SET product_id=?,updated=CURRENT_TIMESTAMP
+               WHERE id IN (SELECT opportunity_id FROM results WHERE study_id=?)""",
+            (target["id"], sid),
+        ).rowcount
+        log(c, sid, "产品关联", f"关联 {target['model']}，更新 {linked} 条机会，请重跑过期的批量列")
+        return dict(one(c, "SELECT * FROM studies WHERE id=?", sid), linked=linked, model=target["model"])
 
 
 @app.post("/api/opportunities/{oid}/offer")

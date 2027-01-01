@@ -78,6 +78,8 @@ def describe(item):
         named.append("采购机构 " + item["buyer"])
     if item.get("suppliers"):
         named.append("公告所列供应商 " + " / ".join(item["suppliers"]))
+    if item.get("lots"):
+        named.append("标段 " + "、".join(str(i) for lot in item["lots"] for i in (lot.get("lot_ids") or [lot["code"]])))
     if item.get("start"):
         named.append("合同期 " + item["start"] + " — " + item.get("end", ""))
     if item.get("amount") is not None:
@@ -219,6 +221,19 @@ def link(body: Attach):
             c.execute("UPDATE paths SET kind='公开情报' WHERE study_id=?", (sid,))
         st = one(c, "SELECT * FROM studies WHERE id=? AND demo=0", sid)
         names = attach(c, st, items)
+        from .intel_identity import related
+
+        duplicates = []
+        for row in many(
+            c,
+            """SELECT co.*,o.id oid,co.id company_id FROM results r
+               JOIN opportunities o ON o.id=r.opportunity_id JOIN companies co ON co.id=o.company_id
+               WHERE r.study_id=? AND co.name IN (SELECT value FROM json_each(?))""",
+            sid, dump(names),
+        ):
+            matches = related(c, row)["duplicates"]
+            if matches:
+                duplicates.append({"oid": row["oid"], "name": row["name"], "matches": matches})
         if body.investigate:
             if (
                 one(c, "SELECT owner FROM paths WHERE study_id=?", sid)["owner"]
@@ -240,6 +255,7 @@ def link(body: Attach):
         return {
             "id": sid,
             "companies": names,
+            "duplicates": duplicates,
             "scheduled": min(20, len(names)) if body.investigate else 0,
         }
 

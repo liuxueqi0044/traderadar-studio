@@ -49,8 +49,17 @@ PROVIDERS = {
     "网易邮箱": ("163.com", "126.com", "yeah.net"),
     "Proton Mail": ("protonmail.ch", "protonmail.com"),
     "Fastmail": ("messagingengine.com",),
-    "Mimecast": ("mimecast.com",),
-    "Proofpoint": ("pphosted.com", "ppe-hosted.com"),
+    "Mimecast": ("mimecast.com", "mimecast-offshore.com"),
+    "TitanHQ": ("titanhq.com", "spamtitan.com"),
+    "Proofpoint": ("pphosted.com", "ppe-hosted.com", "proofpoint.com"),
+    "Barracuda": ("barracudanetworks.com", "barracuda.com", "ess.barracuda.com"),
+    "Sophos": ("sophos.com", "sophosxl.net"),
+    "Cisco Secure Email": ("iphmx.com",),
+    "FortiMail": ("fortimailcloud.com",),
+    "Hornetsecurity": ("hornetsecurity.com", "antispameurope.com"),
+    "SpamExperts": ("spamexperts.com", "antispamcloud.com"),
+    "Cloudflare Email Routing": ("mx.cloudflare.net",),
+    "Broadcom / Symantec": ("messagelabs.com",),
     "Yahoo Mail": ("yahoodns.net",),
 }
 STATUS = {
@@ -218,6 +227,18 @@ def _identify(email):
     return kind, department, risks
 
 
+def mail_provider(hosts):
+    """Use the MX priority order, with DNS label boundaries. No network lookup."""
+    if isinstance(hosts, str):
+        hosts = [hosts]
+    for host in hosts or []:
+        host = str(host).lower().strip().rstrip(".")
+        for name, suffixes in PROVIDERS.items():
+            if any(host == s or host.endswith("." + s) for s in suffixes):
+                return name
+    return ""
+
+
 def _dns(domain):
     result = {"code": "unknown", "mx": [], "provider": "", "spf": "", "risks": []}
     try:
@@ -229,18 +250,7 @@ def _dns(domain):
         result["mx"] = list(dict.fromkeys(x for x in hosts if x))
         if result["mx"]:
             result["code"] = "mx"
-            result["provider"] = next(
-                (
-                    name
-                    for name, suffixes in PROVIDERS.items()
-                    if any(
-                        host == s or host.endswith("." + s)
-                        for s in suffixes
-                        for host in result["mx"]
-                    )
-                ),
-                "其他邮件服务",
-            )
+            result["provider"] = mail_provider(result["mx"]) or "其他邮件服务"
             if "" in hosts:
                 result["risks"].append("MX 同时包含根记录，配置异常")
         elif hosts:

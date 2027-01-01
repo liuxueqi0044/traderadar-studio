@@ -5,7 +5,14 @@
     computed: {
       safe() { return /^https?:\/\/[^/\s]+/i.test(this.entry.source || ""); },
     },
-    template: '<div v-if="entry" class="ti-source"><blockquote>{{entry.quote}}</blockquote><small><a v-if="safe" :href="entry.source" target="_blank" rel="noopener noreferrer">{{entry.source}} ↗</a><span v-else>{{entry.source}}</span>　{{entry.location}}　{{(entry.observed||entry.created||"").slice(0,10)}}</small></div>',
+    template: `<div v-if="entry" class="ti-source">
+      <details v-if="entry.preview || entry.quote?.length>210" :key="entry.quote" class="ti-excerpt">
+        <summary><span>{{(entry.preview || entry.quote).slice(0,140)}}…</span><b>展开摘录</b><b>收起摘录</b></summary>
+        <blockquote>{{entry.quote}}</blockquote>
+      </details>
+      <blockquote v-else>{{entry.quote}}</blockquote>
+      <small><a v-if="safe" :href="entry.source" target="_blank" rel="noopener noreferrer">{{entry.source}} ↗</a><span v-else>{{entry.source}}</span>　{{entry.location}}　{{(entry.observed||entry.created||"").slice(0,10)}}</small>
+    </div>`,
   };
   const makeQuery = (options) => {
     const params = new URLSearchParams();
@@ -122,10 +129,16 @@
         if(id!==this.card?.id)this.card=null;
         return this.run(t=>this.getCard(id,pid,t));
       },
-      linkIdentity(undo=null){
+      confirmMatch(d){
+        const current=this.card;
+        const site=d.domain||current.domain||"双方暂无官网";
+        if(!window.confirm(`确认「${current.name}」与「${d.name}」属于同一企业？\n${site} · ${d.reason}\n将合并查看，原档和反馈保留，可撤销。`))return;
+        return this.linkIdentity(null,{keeper:d.keeper,attached:d.attached,reason:`用户确认 · ${d.reason} · ${site}`});
+      },
+      linkIdentity(undo=null,proposal=null){
         return this.run(async t=>{
           if(undo)await api("intel/links/"+undo+"/undo",{});
-          else await api("intel/links",{keeper:this.card.company_id,attached:this.merge.other,reason:this.merge.reason});
+          else await api("intel/links",proposal||{keeper:this.card.company_id,attached:this.merge.other,reason:this.merge.reason});
           await this.getCard(this.card.id,this.trial,t);await this.getRows(t);
           this.$root.notify(undo?"已撤销并查，原档案分别保留":"已合并查看，同一产品的机会按一家企业显示");
         });
@@ -327,8 +340,8 @@
             <summary>{{card.duplicates.length?'发现 '+card.duplicates.length+' 家疑似重复企业':card.linked_members.length?'同一企业并查 · '+card.linked_names.length+' 份原档':'核对同一企业的其他档案'}}</summary>
             <p class="ti-hint">请核对官网和注册信息。确认后合并查看同一企业的证据和型号，并按产品去重。原档、反馈和批量表格仍保留，可撤销。</p>
             <div v-for="d in card.duplicates" :key="d.id" class="ti-line">
-              <button class="ti-name" @click="inspect(d.oid)">{{d.name}} ↗</button><small>{{[d.domain,d.country,d.reason].filter(Boolean).join(' · ')}}</small>
-              <button class="link" @click="merge.other=d.id">选此企业</button>
+              <button class="ti-name" @click="inspect(d.oid)">{{d.name}} ↗</button><small>{{[d.domain||'暂缺官网',d.country,d.reason,'名称相似度 '+d.similarity+'%'].filter(Boolean).join(' · ')}}</small>
+              <button class="secondary" :disabled="busy" @click="confirmMatch(d)">确认合并查看</button>
             </div>
             <form v-if="others.length" class="ti-controls" @submit.prevent="linkIdentity()">
               <select required aria-label="并查企业" v-model="merge.other"><option :value="null">选择同一企业的原档</option>
@@ -349,6 +362,10 @@
             <details class="ti-pad" v-if="card.linked_members.length"><summary>联合证据 · {{card.proofs.length}} 条</summary>
              <div v-for="e in card.proofs"><b>{{e.subject}}</b><ti-source :entry="e"></ti-source></div>
             </details>
+          </details>
+          <details class="ti-pad ti-archive-evidence" v-if="!card.linked_members.length && card.proofs.length">
+            <summary>来源摘录 · {{card.proofs.length}} 条</summary>
+            <ti-source v-for="e in card.proofs" :key="e.id" :entry="e"></ti-source>
           </details>
           <div class="ti-section">
             <div class="ti-head"><div><h2>型号对照</h2><p>只比较资料中出现的参数。未找到的字段保留为待确认。</p></div>

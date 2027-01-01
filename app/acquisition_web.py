@@ -89,6 +89,20 @@ def _store(key, domain, page):
         return
 
 
+def navigation_link(label, href=""):
+    """Reject navigation and site credits, not business names containing a menu word."""
+    host = (urlsplit(href).hostname or "").lower()
+    return bool(
+        re.fullmatch(r"(?i)(?:training|support|about(?: us)?|contact(?: us)?|news|events?|careers?|"
+                     r"products?|services?|downloads?|resources?|learn more|read more|login|sign in|"
+                     r"home|sitemap|blog|培训|下载|首页|产品中心|技术支持)", label.strip())
+        or re.search(r"(?i)\b(?:website\s*panda|create8|powered by|web(?:site)? (?:design|development)|"
+                     r"(?:designed|built|entwickelt|gebaut) (?:by|von)|wordpress)\b", label)
+        or re.search(r"(?:^|\.)(?:websitepanda|create8)\.", host)
+        or host in {"maps.app.goo.gl", "maps.google.com", "goo.gl"}
+    )
+
+
 def _links(soup, url):
     domain = root(urlsplit(url).hostname)
     links, external, seen = [], [], set()
@@ -106,7 +120,7 @@ def _links(soup, url):
             continue
         label = clean(a.get_text(" ") or a.get("title") or a.get("aria-label"))[:120]
         if host != domain:
-            if label and len(external) < 30 and not classify(urlsplit(href).hostname):
+            if label and len(external) < 30 and not navigation_link(label, href) and not classify(urlsplit(href).hostname):
                 external.append({"url": href, "title": label})
                 seen.add(href)
             continue
@@ -266,14 +280,24 @@ def _parse(url, content):
                 )
             )
         )
+    # Links and contacts have already been captured. Strip navigation before both
+    # prose extraction and SKU prioritization, even when the article cleaner succeeds.
+    for menu in soup.select("nav,[role=navigation],[role=menubar],.menu,.navbar,.main-menu,.site-navigation,.cookie-banner,.cookie-notice"):
+        menu.decompose()
+    for header in soup.select("header, .site-header, #header"):
+        if len(header.select("a[href]")) >= 3 and not header.select_one("h1,article"):
+            header.decompose()
+    content_lines = [clean(x) for x in (soup.body or soup).stripped_strings if clean(x)]
     important = [
         x
         for x in lines
         if "@" in x
-        or collect.MODEL.search(x)
         or collect.PHONE.search(x)
         or re.search(r"(?i)[\[(]\s*at\s*[\])]|\bat\s+\S+\s+dot\b", x)
     ]
+    important.extend(x for x in content_lines if any(
+        collect.model_candidate(m[0], x, m.start()) for m in collect.MODEL.finditer(x)
+    ))
     for email in contacts.emails_in(raw):
         if len(records) < 60 and not any(r.get("email") == email for r in records):
             records.append(
@@ -295,17 +319,15 @@ def _parse(url, content):
             or ""
         )
     if len(main.strip()) < 80:
-        for tag in soup.select("nav,[role=navigation],.cookie-banner,.cookie-notice"):
-            tag.decompose()
-        main = "\n".join((soup.body or soup).stripped_strings)
+        main = "\n".join(content_lines)
     main_lines = [clean(x) for x in main.splitlines() if clean(x)]
-    text = "\n".join(dict.fromkeys([*published, *main_lines, *important]))[:80000]
+    text = "\n".join(dict.fromkeys([*main_lines, *published, *important]))[:80000]
     if len(text) < 25 and not (published or contacts.emails_in(text)):
         raise ValueError("页面正文过短，未获得可读材料")
     quote = "\n".join(
         dict.fromkeys(
             x
-            for x in [title, *published, *main_lines[:4], *important, *main_lines]
+            for x in [title, *main_lines[:4], *published, *important, *main_lines]
             if x
         )
     )[:5600]

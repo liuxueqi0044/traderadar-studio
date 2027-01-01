@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from .acquisition_http import root as domain_root
-from .db import many, opportunities
+from .db import evidence_preview, many, opportunities
 from .intel_graph import ROLES, facts
 from .intel_identity import combine, roots
 from .intel_specs import FIELDS, WHEEL, catalogue, comparison, parameters
@@ -126,6 +126,8 @@ def profiles(c, demo, sid=None, oid=None):
             FROM evidence e WHERE e.opportunity_id IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC""",
         ids,
     ):
+        if oid is not None:
+            evidence_preview(e, 650)
         by_oid[e["opportunity_id"]]["proofs"].append(e)
     for req in many(
         c,

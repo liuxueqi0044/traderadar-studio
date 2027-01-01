@@ -272,12 +272,12 @@
     </dl>
     <div class="tabs"><button v-for="t in ['来源证据','记录反馈','外联草稿']" :class="{current:leadTab===t}" @click="leadTab=t">{{t}}</button></div>
     <section v-if="leadTab==='来源证据'">
-      <article class="evidence" v-for="e in lead.evidence">
+      <article class="evidence" v-for="e in lead.evidence" :key="e.id">
         <div class="flex"><span class="pill" :class="{amber:e.category!=='原文'}">{{e.category}}</span><time>{{date(e.created)}}</time></div>
         <a v-if="isWeb(e.source)" :href="e.source" target="_blank" rel="noreferrer">{{e.source}} ↗</a><b v-else>{{e.source}}</b>
         <small>{{e.location}}</small><button class="link" v-if="!demo&&/\.(pdf|png|jpe?g|webp|bmp|tiff?)(\?|$)/i.test(e.source)" @click="showCatalog(e)">定位原页</button>
-        <blockquote :cite="isWeb(e.source)?e.source:undefined">{{e.expanded||e.quote.length<=340?e.quote:e.quote.slice(0,340)+'…'}}</blockquote>
-        <button v-if="e.quote.length>340" class="link expand" @click="e.expanded=!e.expanded" :aria-expanded="!!e.expanded">{{e.expanded?'收起原文':'展开完整摘录'}}</button>
+        <blockquote :cite="isWeb(e.source)?e.source:undefined">{{e.expanded?e.quote:(e.preview||e.quote)}}</blockquote>
+        <button v-if="e.preview" class="link expand" @click="e.expanded=!e.expanded" :aria-expanded="!!e.expanded">{{e.expanded?'收起原文':'展开完整摘录'}}</button>
         <small v-if="e.models">型号候选 · {{e.models}}</small><small v-if="e.emails||e.phones">{{e.emails}} {{e.phones}}</small>
       </article>
       <h3>关联研究</h3><button v-for="s in lead.studies" class="link" @click="close();go('study',s.id)">{{s.goal}} ↗</button>

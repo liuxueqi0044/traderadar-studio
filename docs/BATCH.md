@@ -55,6 +55,17 @@
 
 ## 外部 Agent
 
+MCP 工具 `request_enrichment`、`export_pending_llm_batch`、`ingest_ai_enrichment_results` 分别负责排队、领取和写回。写回工具接收研究编号和 `writeback.items` 列表。对 `qualify` 的每条成功回执，先读以下字段再决定是否继续。
+
+| 字段 | 用法 |
+|---|---|
+| `final` | 系统采用的 `tier`、`role`、`reason`、`next` 和 `route` |
+| `adjusted`、`adjustments`、`adjustment_reason` | 是否有调整、各字段的建议值与最终值，以及规则生效的原因 |
+| `outreach_ready`、`outreach_skipped`、`outreach_skip_reason` | 当前判断能否进入外联、是否会跳过及原因。实际执行状态用 `read_cell` 查询 |
+| `duplicate` | 同凭据、同内容的重试返回原回执并标记为真。已提交的凭据不能用于修改结果 |
+
+例如，建议 S 级但研究尚未关联我方型号时，回执可显示 `adjustments.tier.suggested="S"`、`final.tier="B"`。用 `link_study_product` 补关联后，重新排队并领取新任务。若采购依据仍不足，外联仍会暂缓。
+
 先用 mode=external 运行所选列，随后调用 external/export。获取 items 中的任务说明和 schema。将每项判断填进 writeback.items 对应的 result 后提交 external/import。存在上下游依赖时继续领取下一批。凭据有效期 24 小时。修改证据、反馈、产品条件、列定义、单格或强制重跑后，旧凭据不能覆盖更新后的资料。
 
 ```json

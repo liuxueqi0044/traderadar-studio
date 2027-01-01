@@ -359,6 +359,23 @@ def _merge(batches, limit):
 
 def discover(query, limit=5, *, country="", city="", sources=None, job_id=""):
     cfg = settings()
+    query, city, country = map(clean, (query, city, country))
+    if country:
+        country_pattern = re.escape(country)
+        if country.casefold() in {"uk", "gb", "gbr", "united kingdom", "英国"}:
+            country_pattern = r"(?:U\.?K\.?|GBR?|United Kingdom|英国)"
+        elif country.casefold() in {"us", "usa", "united states", "美国"}:
+            country_pattern = r"(?:U\.?S\.?A?\.?|United States(?: of America)?|美国)"
+        elif country.casefold() in {"de", "deu", "germany", "deutschland", "德国"}:
+            country_pattern = r"(?:DEU?|Germany|Deutschland|德国)"
+        tail = re.compile(rf"(?i)(?:^|[\s,，]+){country_pattern}\s*[,，]?\s*$")
+
+        def strip_country(text):
+            while match := tail.search(text):
+                text = text[:match.start()].rstrip(" ,，")
+            return text
+
+        query, city = strip_country(query), strip_country(city)
     query = clean(f"{query} {city} {country}")
     if (not query and not job_id) or not 1 <= limit <= 50:
         raise ValueError("请输入行业关键词，结果上限为 50")
