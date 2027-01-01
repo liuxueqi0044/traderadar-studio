@@ -39,3 +39,7 @@ Windows 上双击项目根目录的 **start.cmd**。首次运行用 uv 或 Windo
 ## 详细说明
 
 源码包中的 `docs/IMPLEMENTATION.md` 对照架构说明实现、模型费用与交接方式。采集、资料库、企业情报和批量表格的专题文档分别为 `docs/ACQUISITION.md`、`docs/CATALOG.md`、`docs/INTEL.md` 和 `docs/BATCH.md`。历史架构初稿保留在 `docs/ARCHITECTURE.md`。遇到描述差异，请以当前实现与专题说明为准。
+
+## 开源许可
+
+TradeRadar Studio 的原创代码采用 [MIT 许可证](LICENSE)。仓库内附带的 [Vue](web/vendor/vue-LICENSE.txt) 和 [Lucide 图标](web/vendor/lucide-LICENSE.txt) 保留各自的许可证。使用本工具采集的第三方资料不在本项目的许可范围内。
